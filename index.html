@@ -894,7 +894,7 @@ function GoogleBackend(cid){
           do { const j = await call(a.email, "GET", "/users/me/calendarList", {query:{maxResults:250, pageToken}}); items.push(...(j.items || [])); pageToken = j.nextPageToken; } while (pageToken);
           list = items.filter(c => !c.deleted && !c.hidden)
             .sort((x,y) => (y.primary ? 1 : 0) - (x.primary ? 1 : 0))
-            .map(c => ({gid:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", colorId:c.colorId || "", role:c.accessRole, primary:!!c.primary, selected:c.selected !== false, done:(c.description || "").includes(DONE_TAG)}));
+            .map(c => ({gid:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", colorId:c.colorId || "", role:c.accessRole, primary:!!c.primary, selected:c.selected === true || !!c.primary, done:(c.description || "").includes(DONE_TAG)}));   // Google은 체크 해제된 캘린더의 selected를 아예 안 보냄
           calCache[a.email] = list; saveCache();
         } catch(e){ if (!isAuth(e)) firstErr = firstErr || e; }
       }
