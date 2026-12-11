@@ -956,6 +956,15 @@ function GoogleBackend(cid){
     const atts = ((ev.raw && ev.raw.attendees) || []).map(a => a.self ? Object.assign({}, a, {responseStatus: status}) : a);
     return call(email, "PATCH", `/calendars/${enc(gid)}/events/${enc(ev.id)}`, {query:{sendUpdates:"all"}, body:{attendees: atts}});
   };
+  // 마지막 확인 뒤에 바뀐(추가·수정·삭제된) 일정이 있는지만 가볍게 확인
+  be.changedSince = async (uids, a, b, since) => {
+    const res = await Promise.allSettled(uids.filter(be.ready).map(uid => {
+      const {email, gid} = split(uid);
+      return call(email, "GET", `/calendars/${enc(gid)}/events`, {query:{timeMin:a.toISOString(), timeMax:b.toISOString(), updatedMin:new Date(since).toISOString(), singleEvents:true, maxResults:1, fields:"items(id)"}})
+        .then(j => (j.items || []).length > 0);
+    }));
+    return res.some(r => r.status === "fulfilled" && r.value);
+  };
   be.search = async (q, uids) => {
     const now = new Date();
     const res = await Promise.allSettled(uids.filter(be.ready).map(uid => {
@@ -1188,7 +1197,7 @@ async function refreshCals(){
 }
 async function fetchEvents(){
   if (!S.be || !S.cals.length) return;
-  if (Date.now() - lastCalSync > 5 * 60e3) refreshCals();
+  if (Date.now() - lastCalSync > 60e3) refreshCals();
   syncAuth();
   if (S.authNeeded && S.mode !== "google") return;
   const [a,b] = range(); const fa = addDays(a, -7), fb = addDays(b, 7);
@@ -3110,18 +3119,28 @@ $("#stage").addEventListener("pointerleave", () => { S.hoverSlot = null; S.hover
 let resizeT;
 addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (!S.dragging){ renderStage(); if (!S.panel && !S.avail) renderIdlePanel(); } }, 120); });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && S.be && S.cals.length && (!S.authNeeded || S.mode === "google") && Date.now() - S.lastSync > 20000) fetchEvents();
+  if (!document.hidden && S.be && S.cals.length && (!S.authNeeded || S.mode === "google") && Date.now() - S.lastSync > 3000){ fetchEvents(); if (Date.now() - lastCalSync > 30e3) refreshCals(); }
 });
-setInterval(() => {
-  if (!S.be || document.hidden || S.dragging) return;
+// 화면을 보고 있으면: Google은 5초마다 "바뀐 게 있나"만 묻고 있으면 바로 새로 읽음 (1분마다는 전체를 다시 읽음)
+let quickBusy = false, lastQuick = Date.now();
+setInterval(async () => {
+  if (!S.be || document.hidden || S.dragging || quickBusy) return;
   if (S.mode === "google"){
     const was = S.authNeeded; syncAuth();
     if (was !== S.authNeeded){ renderBanner(); renderStatus(); renderSide(); }
-    if (S.be.hasToken() && S.cals.length) fetchEvents();
+    if (!S.be.hasToken() || !S.cals.length || S.pending) return;
+    if (Date.now() - S.lastSync > 60e3 || !S.fetched){ fetchEvents(); return; }
+    quickBusy = true;
+    const since = lastQuick - 2000; lastQuick = Date.now();
+    try {
+      const ids = S.cals.map(c => c.id);
+      if (await S.be.changedSince(ids, S.fetched.a, S.fetched.b, since)) await fetchEvents();
+      else { S.lastQuick = Date.now(); renderStatus(); }
+    } catch(e){} finally { quickBusy = false; }
     return;
   }
-  if (!S.authNeeded && S.cals.length) fetchEvents();
-}, 45000);
+  if (!S.authNeeded && S.cals.length && Date.now() - S.lastSync > 15e3) fetchEvents();
+}, 5000);
 let lastTickDay = ymd(new Date());
 setInterval(() => {
   renderStatus();
