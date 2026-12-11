@@ -568,9 +568,10 @@ function load(k, d){ try { const v = localStorage.getItem(k); return v == null ?
 const rid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 /* ================= settings & state ================= */
-const SET = Object.assign({dayStart:4, weekStart:0, weekends:true, tz2:"", tzs:[], dur:60, workStart:9, workEnd:18, theme:"system",
+const SET = Object.assign({dayStart:4, weekStart:0, weekends:true, tz2:"", tzs:[], dur:30, workStart:9, workEnd:18, theme:"system",
   timeFmt:"12", showDeclined:true, weekNums:true, hour:48, notify:0, allDayCollapsed:false, calColors:{}}, load("cal.set", {}));
 if (SET.tz2 && !SET.tzs.length){ SET.tzs = [SET.tz2]; } SET.tz2 = "";   // 예전 '보조 시간대' 설정을 여러 시간대 목록으로 옮김
+if (!SET.dur30){ SET.dur = 30; SET.dur30 = true; store("cal.set", SET); }   // 기본 일정 길이를 30분으로 (한 번만)
 HOUR = clamp(+SET.hour || 48, 24, 120);
 document.documentElement.style.setProperty("--hour", HOUR + "px");
 function saveSet(){ store("cal.set", SET); applyTheme(); }
