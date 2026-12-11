@@ -195,6 +195,26 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .gcol.wkend{background-color:color-mix(in srgb,var(--hover) 55%,transparent)}
 .now{position:absolute;left:-1px;right:0;height:2px;background:var(--red);z-index:4;pointer-events:none}
 .now::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--red)}
+.gdone{display:grid;flex:none;padding-right:var(--sb,0px);border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--ok) 5%,var(--bg))}
+.gdone .lbl{font-size:10.5px;color:var(--ok);font-weight:700;text-align:right;padding:7px 8px 0 0}
+.gdone .lbl:hover{text-decoration:underline}
+.darea{grid-column:2 / -1;display:grid;min-height:26px;position:relative}
+.dcell{border-left:1px solid var(--line);padding:3px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.dcell.drop{background:color-mix(in srgb,var(--ok) 16%,transparent);outline:2px dashed var(--ok);outline-offset:-2px}
+.dchip{display:flex;gap:4px;align-items:center;font-size:11.5px;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--c) 16%,var(--bg));color:var(--text2);cursor:grab;user-select:none;touch-action:none;white-space:nowrap;overflow:hidden}
+.dchip:hover{background:color-mix(in srgb,var(--c) 26%,var(--bg))}
+.ck{color:var(--ok);font-weight:700}
+.ck.big{font-size:16px}
+.dchip .tt{overflow:hidden;text-overflow:ellipsis;text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--text) 35%,transparent)}
+.dmore{font-size:11px;color:var(--muted);text-align:left;padding:0 4px}
+.dhint{position:absolute;inset:0;display:flex;align-items:center;padding-left:10px;font-size:11px;color:var(--muted);pointer-events:none;white-space:nowrap;overflow:hidden}
+.donebox{display:flex;align-items:center;gap:8px;background:color-mix(in srgb,var(--ok) 12%,var(--bg));border-radius:8px;padding:7px 10px;font-size:12.5px}
+.dlist{display:flex;flex-direction:column}
+.dgrp{font-size:11.5px;color:var(--muted);font-weight:700;padding:12px 2px 4px}
+.drow{display:flex;align-items:center;gap:8px;padding:5px 2px;border-bottom:1px solid var(--line2)}
+.dtitle{flex:1;display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-width:0}
+.dtitle .tt{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.dtitle:hover .tt{text-decoration:underline}
 .midline{position:absolute;left:0;right:0;border-top:1px dashed color-mix(in srgb,var(--muted) 55%,transparent);pointer-events:none;z-index:0}
 .gut .hl.midnight span:last-child{font-weight:700;color:var(--text2)}
 .now.dim{height:1px;background:color-mix(in srgb,var(--red) 45%,transparent);z-index:1}
@@ -397,8 +417,10 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0;width:100%}
 // 연결 화면에서 따로 입력하지 않아도 됩니다. 클라이언트 ID는 공개돼도 되는 값입니다.
 const DEFAULT_CLIENT_ID = "663231079164-1d29mdrf97rn6l3ccpkqpcklv298mg6u.apps.googleusercontent.com";
 // 캘린더 목록(색·표시 여부) 읽고 쓰기 + 일정 읽고 쓰기
-const SCOPES = "https://www.googleapis.com/auth/calendar.calendarlist https://www.googleapis.com/auth/calendar.events";
+// + 이 앱이 만든 캘린더('한 일' 보관함)만 만들고 관리하는 권한
+const SCOPES = "https://www.googleapis.com/auth/calendar.calendarlist https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.app.created";
 const LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist";
+const DONE_TAG = "calendar-app:done";   // '한 일' 보관함 캘린더 설명에 넣는 표시
 const API = "https://www.googleapis.com/calendar/v3";
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 let HOUR = 48; const SNAP = 15;   // HOUR: 1시간의 높이(px), 확대/축소로 바뀜
@@ -602,7 +624,7 @@ function defaultCalId(){
   if (SET.defaultCal && calById(SET.defaultCal) && calWritable(SET.defaultCal)) return SET.defaultCal;
   const last = load("cal.lastCal", null);
   if (last && calById(last) && calWritable(last)) return last;
-  return S.cals.find(c => c.primary && calWritable(c.id))?.id || S.cals.find(c => calWritable(c.id))?.id || null;
+  return S.cals.find(c => c.primary && calWritable(c.id))?.id || S.cals.find(c => calWritable(c.id) && !c.done)?.id || null;
 }
 
 const gidOf = uid => uid.includes("|") ? uid.slice(uid.indexOf("|") + 1) : uid;
@@ -626,6 +648,8 @@ function norm(raw, calId){
     link: raw.htmlLink || "", attendees, selfStatus: selfA ? selfA.status : "",
     organizerSelf: !raw.organizer || !!raw.organizer.self || raw.organizer.email === gidOf(calId),
     ical: raw.iCalUID || "",
+    origCal: (() => { const o = raw.extendedProperties && raw.extendedProperties.private && raw.extendedProperties.private.origCal; return o ? (calId.includes("|") ? calId.slice(0, calId.indexOf("|") + 1) + o : o) : ""; })(),
+    doneAt: (raw.extendedProperties && raw.extendedProperties.private && raw.extendedProperties.private.doneAt) || "",
     guestsCanModify: !!raw.guestsCanModify,
     recurring: !!raw.recurringEventId, recurringEventId: raw.recurringEventId || "",
     meet: typeof meet === "string" && /^https:\/\//.test(meet) ? meet : "",
@@ -662,7 +686,7 @@ function GoogleBackend(cid){
   const enc = encodeURIComponent;
   const authErr = email => Object.assign(new Error(`${email || "Google"} 로그인이 필요해요.`), {code:"auth", acct:email});
   const be = {name:"google",
-    caps:{meet:true, guests:true, rsvp:true, recurrence:true, recurringAll:true, following:true, colors:true, search:true, move:true, multi:true, extra:true, calSync:true}};
+    caps:{meet:true, guests:true, rsvp:true, recurrence:true, recurringAll:true, following:true, colors:true, search:true, move:true, multi:true, extra:true, calSync:true, done:true}};
   Object.defineProperty(be, "account", {get: () => accts[0] ? accts[0].email : ""});
   // 로그인 유지: 클라이언트 보안 비밀번호(이 브라우저에만 저장)가 있으면 리프레시 토큰으로 계속 새 토큰을 받음
   const secret = () => load("cal.csecret", "") || "";
@@ -675,13 +699,61 @@ function GoogleBackend(cid){
   // 캘린더 색·표시를 Google에 저장할 권한이 있는지 (예전에 로그인한 계정은 없음)
   const canList = a => !!a && (a.scope || "").split(" ").some(x => x === LIST_SCOPE || x === "https://www.googleapis.com/auth/calendar");
   be.canWriteList = uid => canList(acctOf(uid.includes("|") ? split(uid).email : uid));
-  be.needsScope = () => accts.filter(a => usable(a) && !canList(a)).map(a => a.email);
+  const hasAll = a => !!a && SCOPES.split(" ").every(sc => (a.scope || "").split(" ").some(x => x === sc || x === "https://www.googleapis.com/auth/calendar"));
+  be.needsScope = () => accts.filter(a => usable(a) && !hasAll(a)).map(a => a.email);
   be.patchCalendar = (uid, body) => {
     const {email, gid} = split(uid);
     if (!canList(acctOf(email))) return Promise.reject(Object.assign(new Error("캘린더 목록을 바꿀 권한이 없어요. 한 번 다시 로그인해 주세요."), {code:"scope", acct:email}));
     return call(email, "PATCH", `/users/me/calendarList/${enc(gid)}`, {query:{colorRgbFormat:true}, body});
   };
   be.getEvent = (uid, id) => { const {email, gid} = split(uid); return call(email, "GET", `/calendars/${enc(gid)}/events/${enc(id)}`); };
+  // ----- '한 일' 보관함: 계정마다 이 앱이 만든 숨김 캘린더 하나 -----
+  be.ensureDoneCal = async email => {
+    const cached = (calCache[email] || []).find(c => c.done);
+    if (cached) return email + "|" + cached.gid;
+    const j = await call(email, "GET", "/users/me/calendarList", {query:{maxResults:250}});
+    const f = (j.items || []).find(c => (c.description || "").includes(DONE_TAG));
+    let gid = f && f.id;
+    if (!gid){
+      const cal = await call(email, "POST", "/calendars", {body:{summary:"한 일", description:"캘린더 앱의 '한 일' 보관함이에요. 지우지 마세요. " + DONE_TAG, timeZone:TZ}});
+      gid = cal.id;
+      // Google·삼성 캘린더 화면에는 안 보이게(체크 해제), 회색
+      try { await call(email, "PATCH", `/users/me/calendarList/${enc(gid)}`, {query:{colorRgbFormat:true}, body:{selected:false, colorId:"19", backgroundColor:"#c2c2c2", foregroundColor:"#000000"}}); } catch(e){}
+    }
+    return email + "|" + gid;
+  };
+  // 한 일로 보내기: 내 일정이면 보관함으로 옮기고(내용 그대로), 아니면 보관함에 복사한 뒤 내 캘린더에서 지움
+  be.markDone = async (ev, {move}) => {
+    const {email, gid} = split(ev.calId);
+    const doneUid = await be.ensureDoneCal(email), dgid = split(doneUid).gid;
+    const priv = {origCal:gid, doneAt:new Date().toISOString()};
+    if (move){
+      await call(email, "POST", `/calendars/${enc(gid)}/events/${enc(ev.id)}/move`, {query:{destination:dgid, sendUpdates:"none"}});
+      await call(email, "PATCH", `/calendars/${enc(dgid)}/events/${enc(ev.id)}`, {query:{sendUpdates:"none"}, body:{extendedProperties:{private:priv}}});
+      return {calId:doneUid, id:ev.id};
+    }
+    const body = {summary:ev.title, ...timeBody(ev.allDay, ev.start, ev.end), extendedProperties:{private:Object.assign(priv, {origId:ev.id})}};
+    for (const k of ["start","end"]) for (const x of Object.keys(body[k])) if (body[k][x] == null) delete body[k][x];
+    if (ev.description) body.description = ev.description;
+    if (ev.location) body.location = ev.location;
+    if (ev.colorId) body.colorId = ev.colorId;
+    const created = await call(email, "POST", `/calendars/${enc(dgid)}/events`, {query:{sendUpdates:"none"}, body});
+    try { await call(email, "DELETE", `/calendars/${enc(gid)}/events/${enc(ev.id)}`, {query:{sendUpdates:"none"}}); }
+    catch(e){ await call(email, "DELETE", `/calendars/${enc(dgid)}/events/${enc(created.id)}`, {query:{sendUpdates:"none"}}).catch(() => {}); throw e; }
+    return {calId:doneUid, id:created.id};
+  };
+  // 되돌리기: 원래 캘린더(없으면 기본 캘린더)로 옮기고, 새 시간이 있으면 바꿈
+  be.restoreDone = async (dev, ch) => {
+    const {email, gid} = split(dev.calId);
+    let dest = dev.origCal ? split(dev.origCal).gid : email;
+    try { await call(email, "POST", `/calendars/${enc(gid)}/events/${enc(dev.id)}/move`, {query:{destination:dest, sendUpdates:"none"}}); }
+    catch(e){ if (dest === email) throw e; dest = email; await call(email, "POST", `/calendars/${enc(gid)}/events/${enc(dev.id)}/move`, {query:{destination:dest, sendUpdates:"none"}}); }
+    if (ch && ("start" in ch || "allDay" in ch)){
+      const body = timeBody(ch.allDay ?? dev.allDay, ch.start ?? dev.start, ch.end ?? dev.end);
+      await call(email, "PATCH", `/calendars/${enc(dest)}/events/${enc(dev.id)}`, {query:{sendUpdates:"none"}, body});
+    }
+    return email + "|" + dest;
+  };
   be.ready = uid => usable(acctOf(split(uid).email));
   be.ensureLib = loadGis;
 
@@ -822,7 +894,7 @@ function GoogleBackend(cid){
           do { const j = await call(a.email, "GET", "/users/me/calendarList", {query:{maxResults:250, pageToken}}); items.push(...(j.items || [])); pageToken = j.nextPageToken; } while (pageToken);
           list = items.filter(c => !c.deleted && !c.hidden)
             .sort((x,y) => (y.primary ? 1 : 0) - (x.primary ? 1 : 0))
-            .map(c => ({gid:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", colorId:c.colorId || "", role:c.accessRole, primary:!!c.primary, selected:c.selected !== false}));
+            .map(c => ({gid:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", colorId:c.colorId || "", role:c.accessRole, primary:!!c.primary, selected:c.selected !== false, done:(c.description || "").includes(DONE_TAG)}));
           calCache[a.email] = list; saveCache();
         } catch(e){ if (!isAuth(e)) firstErr = firstErr || e; }
       }
@@ -1068,6 +1140,7 @@ function demoSeed(){
 }
 function DemoBackend(){
   let db = load("cal.demo", null); if (!db || db.v !== 3) db = demoSeed();
+  if (!db.cals.some(c => c.done)) db.cals.push({id:"done", name:"한 일", color:"#9aa0a6", role:"owner", done:true, acct:"demo@example.com"});
   const save = () => store("cal.demo", db);
   save();
   const wait = v => new Promise(r => setTimeout(() => r(v), 140));
@@ -1078,7 +1151,7 @@ function DemoBackend(){
   const MEET = "https://example.com/demo-meeting";
   return {
     name:"demo", account:"demo@example.com",
-    caps:{meet:true, guests:true, rsvp:true, recurrence:false, recurringAll:true, following:true, colors:true, search:true, move:true, multi:true, extra:true},
+    caps:{meet:true, guests:true, rsvp:true, recurrence:false, recurringAll:true, following:true, colors:true, search:true, move:true, multi:true, extra:true, done:true},
     listCalendars: () => wait(clone(db.cals)),
     listEvents: (id, a, b) => wait({items: db.events.filter(x => x.calId === id && rs(x) < b && re(x) > a).map(clone), role: db.cals.find(c => c.id === id)?.role}),
     create(calId, f){
@@ -1126,7 +1199,18 @@ function DemoBackend(){
     },
     rsvp(ev, status){ const x = db.events.find(x => x.id === ev.id); (x && x.attendees || []).forEach(a => { if (a.self) a.responseStatus = status; }); save(); return wait(null); },
     search(q){ const ql = q.toLowerCase(); return wait(db.events.filter(x => (x.summary || "").toLowerCase().includes(ql)).slice(0, 25).map(x => norm(clone(x), x.calId)).filter(Boolean)); },
-    reset(){ db = demoSeed(); save(); }
+    reset(){ db = demoSeed(); save(); },
+    async markDone(ev){
+      const x = db.events.find(x => x.id === ev.id); if (!x) throw new Error("일정을 찾을 수 없어요.");
+      x.extendedProperties = {private:{origCal:x.calId, doneAt:new Date().toISOString()}}; x.calId = "done"; delete x.recurringEventId;
+      save(); return wait({calId:"done", id:x.id});
+    },
+    async restoreDone(dev, ch){
+      const x = db.events.find(x => x.id === dev.id); if (!x) throw new Error("일정을 찾을 수 없어요.");
+      x.calId = (x.extendedProperties && x.extendedProperties.private && x.extendedProperties.private.origCal) || "me"; delete x.extendedProperties;
+      if (ch && ("start" in ch || "allDay" in ch)) Object.assign(x, raw(ch.allDay ?? dev.allDay, ch.start ?? dev.start, ch.end ?? dev.end));
+      save(); return wait(x.calId);
+    }
   };
 }
 
@@ -1136,7 +1220,7 @@ const evRank = e => (canEdit(e) ? 2 : 0) + (e.selfStatus ? 1 : 0);
 function allEvents(){
   const out = [], seen = new Map();
   for (const c of S.cals){
-    if (!visible(c.id)) continue;
+    if (!visible(c.id) || c.done) continue;
     for (const e of S.events.get(c.id) || []){
       if (!SET.showDeclined && e.selfStatus === "declined") continue;
       if (e.ical){
@@ -1151,6 +1235,10 @@ function allEvents(){
   return out;
 }
 const findEv = key => allEvents().find(e => keyOf(e) === key);
+// '한 일' 보관함에 있는 일정들 (표시 여부와 상관없이)
+const isDoneCal = id => !!(calById(id) && calById(id).done);
+function doneEvents(){ const out = []; for (const c of S.cals) if (c.done) out.push(...(S.events.get(c.id) || [])); return out; }
+const findDone = key => doneEvents().find(e => keyOf(e) === key);
 function localPut(calId, id, obj){ const arr = S.events.get(calId); if (!arr) return; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr[i] = obj; }
 function localReplace(ev, patch){ const arr = S.events.get(ev.calId); if (!arr) return null; const i = arr.findIndex(x => x.id === ev.id); if (i < 0) return null; arr[i] = Object.assign({}, arr[i], patch); return arr[i]; }
 function localRemove(ev){ const arr = S.events.get(ev.calId); if (arr) S.events.set(ev.calId, arr.filter(x => x.id !== ev.id)); }
@@ -1357,7 +1445,7 @@ function renderAll(){
   app.classList.toggle("noside", !S.sideOpen);
   if (connected){ renderSide(); renderTop(); }
   renderBanner(); renderStage(); renderStatus();
-  if (connected && !S.panel && !S.avail) renderIdlePanel();
+  if (connected && !S.panel && !S.avail && !S.donePanel) renderIdlePanel();
   if (!connected && !S.panel){ $("#panel").classList.remove("open"); $("#panel").replaceChildren(); }
 }
 
@@ -1423,8 +1511,8 @@ function renderSide(){
     ? accts.map(a => h("div", {class:"cgroup"},
         h("div", {class:"hd"}, h("span", {class:"ell", title:a.email}, a.email),
           !a.ok ? h("button", {class:"badge warnb", title:"다시 연결", onclick:() => reconnect(a.email)}, "만료됨 · 다시 연결") : null),
-        section(S.cals.filter(c => c.acct === a.email))))
-    : [h("div", {class:"cgroup"}, section(S.cals))];
+        section(S.cals.filter(c => c.acct === a.email && !c.done))))
+    : [h("div", {class:"cgroup"}, section(S.cals.filter(c => !c.done)))];
   side.replaceChildren(
     h("div", {class:"acct"},
       h("div", {class:"avatar"}, (name[0] || "C").toUpperCase()),
@@ -1436,6 +1524,7 @@ function renderSide(){
     h("div", {class:"cals"}, groups,
       S.be.caps.multi ? h("button", {class:"sbtn addacct", onclick:addAccount}, icon("plus"), "Google 계정 추가") : null),
     h("div", {class:"side-foot"},
+      S.be.caps.done ? h("button", {class:"sbtn", onclick:() => openDonePanel()}, icon("check"), "한 일 모아 보기") : null,
       h("button", {class:"sbtn", onclick:() => startAvail()}, icon("copy"), "빈 시간 공유", h("span", {class:"kbd"}, "S")),
       !isStandalone() && !window.claude ? h("button", {class:"sbtn", onclick:installApp}, icon("download"), "앱으로 설치") : null,
       h("button", {class:"sbtn", onclick:openSettings}, icon("gear"), "설정", h("span", {class:"kbd"}, `${MOD} ,`)),
@@ -1482,7 +1571,7 @@ function nextUp(){
 const wideEnough = () => innerWidth >= 1100;
 function renderIdlePanel(){
   const pane = $("#panel");
-  if (S.panel || S.avail) return;
+  if (S.panel || S.avail || S.donePanel) return;
   if (!S.be || !S.cals.length || !wideEnough()){ pane.classList.remove("open"); pane.replaceChildren(); return; }
   const now = new Date();
   const keys = [[`${MOD} K`, "검색 · 명령"], ["C", "새 일정"], ["S", "빈 시간 공유"], ["T", "오늘"], ["J / K", "다음 / 이전"], ["D · W · M", "일 · 주 · 월 보기"], [".", "날짜로 이동"], ["?", "모든 단축키"]];
@@ -1582,13 +1671,13 @@ function renderBanner(){
       !S.be.persistent() ? h("button", {class:"btn sm", onclick:openSettings}, "로그인 계속 유지하기") : null));
     return;
   }
-  if (S.mode === "google" && S.be.needsScope && S.be.needsScope().length && !load("cal.scopeLater", false)){
+  if (S.mode === "google" && S.be.needsScope && S.be.needsScope().length && !load("cal.scopeLater2", false)){
     const ns = S.be.needsScope();
     box.replaceChildren(h("div", {class:"banner info"},
-      h("b", null, "캘린더 색·표시도 Google 캘린더와 맞추려면 권한을 한 번 더 허용해 주세요."),
+      h("b", null, "'한 일' 기능(과 캘린더 색·표시 저장)을 쓰려면 Google 권한을 한 번 더 허용해 주세요."),
       h("span", {class:"note"}, "일정 동기화는 지금도 잘 돼요."),
       ns.map(em => h("button", {class:"btn pri sm", onclick:() => reconnect(em)}, ns.length === 1 ? "허용하기" : em)),
-      h("button", {class:"btn sm", onclick:() => { store("cal.scopeLater", true); renderBanner(); }}, "나중에")));
+      h("button", {class:"btn sm", onclick:() => { store("cal.scopeLater2", true); renderBanner(); }}, "나중에")));
     return;
   }
   if (S.error){
@@ -1613,7 +1702,7 @@ function renderStage(){
   const gb = st.querySelector(".gbody");
   gb.scrollTop = prev ?? initialScroll();
   const sb = gb.offsetWidth - gb.clientWidth;
-  st.querySelectorAll(".ghead,.gall").forEach(x => x.style.setProperty("--sb", sb + "px"));
+  st.querySelectorAll(".ghead,.gall,.gdone").forEach(x => x.style.setProperty("--sb", sb + "px"));
 }
 function initialScroll(){
   const now = new Date(), [a,b] = range();
@@ -1717,6 +1806,19 @@ function gridView(){
         style:`--c:${c};--tc:${textOn(c)};top:${3 + s.lane*24}px;left:calc(${s.c0/n*100}% + 3px);width:calc(${(s.c1-s.c0+1)/n*100}% - 6px)`},
         h("span", {class:"tt"}, (!e.allDay ? fmtTs(e.start) + " " : "") + tt(e)));
     }));
+  // 한 일 줄 (종일 위)
+  let doneRow = null;
+  if (S.be.caps.done && SET.showDone !== false){
+    const dl = doneEvents();
+    const per = days.map(d => dl.filter(e => e.allDay ? (e.start < addDays(d,1) && e.end > d) : sameDay(logicalDay(e.start), d)).sort(cmpEv));
+    const lim = SET.doneOpen ? 99 : 3;
+    doneRow = h("div", {class:"gdone", style:cols},
+      h("button", {class:"lbl dlbl", title:"한 일 모아 보기", onclick:() => openDonePanel()}, "한 일"),
+      h("div", {class:"darea", style:`grid-template-columns:repeat(${n},minmax(0,1fr))`},
+        per.every(l => !l.length) ? h("div", {class:"dhint"}, "다 한 일정을 여기로 끌어 놓으면 캘린더에서 빠지고 여기 모여요") : null,
+        per.map((l, i) => h("div", {class:"dcell", "data-i":i}, l.slice(0, lim).map(doneChip),
+          l.length > lim ? h("button", {class:"dmore", onclick:() => { SET.doneOpen = true; saveSet(); renderStage(); }}, `+${l.length - lim}개`) : null))));
+  }
   const all = h("div", {class:"gall", style:cols},
     h("button", {class:"lbl", title: lanes > 1 ? (SET.allDayCollapsed ? "종일 일정 펼치기" : "종일 일정 접기") : "", onclick:() => { if (lanes > 1){ SET.allDayCollapsed = !SET.allDayCollapsed; saveSet(); renderStage(); } }},
       lanes > 1 ? h("span", {class:"car" + (SET.allDayCollapsed ? " shut" : "")}, "▾") : null, "종일", hiddenCount ? h("span", {class:"more"}, ` +${hiddenCount}`) : null),
@@ -1741,7 +1843,12 @@ function gridView(){
       (S.avail ? availEls(d) : null),
       todayIn ? h("div", {class:"now" + (sameDay(d,t) ? "" : " dim"), style:`top:${nowMin/60*HOUR}px`}) : null);
   });
-  return [head, all, h("div", {class:"gbody" + (S.avail ? " availmode" : ""), style:cols}, gut, colEls)];
+  return [head, doneRow, all, h("div", {class:"gbody" + (S.avail ? " availmode" : ""), style:cols}, gut, colEls)].filter(Boolean);
+}
+const doneColor = e => e.origCal && calById(e.origCal) ? calColor(e.origCal) : "#9aa0a6";
+function doneChip(e){
+  return h("div", {class:"dchip", "data-dkey":keyOf(e), style:`--c:${doneColor(e)}`, title:`${tt(e)} · ${e.allDay ? "종일" : fmtT(e.start)}\n끌어서 캘린더로 되돌리기 · 오른쪽 클릭: 메뉴`},
+    h("span", {class:"ck"}, "✓"), h("span", {class:"tt"}, tt(e)));
 }
 function timedEl(sg, d0){
   const e = sg.ev, c = evColor(e);
@@ -1877,7 +1984,9 @@ function isDoubleTap(e){
 }
 function onStageDown(e){
   if (e.button !== 0 || !S.be || !S.cals.length) return;
-  if (e.target.closest(".mmore,.connect,.empty,button,a,input")) return;
+  if (e.target.closest(".mmore,.connect,.empty,button,a,input,.gdone .lbl,.dmore")) return;
+  const dEl = e.target.closest("[data-dkey]");
+  if (dEl && !S.avail){ const dev = findDone(dEl.dataset.dkey); if (dev) dragDone(e, dev, dEl); return; }
   if (S.avail){
     const hold = e.target.closest(".hold");
     if (hold){ S.avail.slots.splice(+hold.dataset.slot, 1); renderStage(); renderAvailPanel(); return; }
@@ -1960,7 +2069,7 @@ function dragTimed(e, ev, el, resize){
   const days = viewDays(), col0 = el.closest(".gcol"), i0 = +col0.dataset.i, day0 = days[i0];
   const pm0 = (e.clientY - col0.getBoundingClientRect().top) / HOUR * 60;
   const c0 = dayMin(day0, 0), dur = (ev.end - ev.start) / 6e4, sMin = (ev.start - c0) / 6e4;
-  let ns = ev.start, ne = ev.end, toAll = false, allDayTarget = null, barGhost = null;
+  let ns = ev.start, ne = ev.end, toAll = false, allDayTarget = null, barGhost = null, toDone = false;
   drag(e, {
     move(p){
       if (resize){
@@ -1970,6 +2079,8 @@ function dragTimed(e, ev, el, resize){
         el.classList.add("drag"); setMeta(el, ev.start, ne);
       } else {
         const over = document.elementFromPoint(p.clientX, p.clientY), area = over && over.closest(".gall .area");
+        if (doneHover(over)){ toDone = true; toAll = false; el.style.opacity = ".3"; if (barGhost){ barGhost.remove(); barGhost = null; } return; }
+        toDone = false;
         if (area){
           toAll = true; el.style.opacity = ".3";
           const r = area.getBoundingClientRect(), i = clamp(Math.floor((p.clientX - r.left) / (r.width / days.length)), 0, days.length - 1);
@@ -1992,11 +2103,62 @@ function dragTimed(e, ev, el, resize){
     },
     up(_, moved, cancel){
       if (barGhost) barGhost.remove();
+      doneHover(null);
       if (cancel){ renderStage(); return; }
       if (!moved){ select(ev); return; }
+      if (toDone){ markDone(ev); return; }
       if (toAll && allDayTarget){ commitTimes(ev, {allDay:true, start:sod(allDayTarget), end:addDays(sod(allDayTarget), 1)}, _); return; }
       if (+ns === +ev.start && +ne === +ev.end){ renderStage(); return; }
       commitTimes(ev, {start:ns, end:ne}, _);
+    }
+  });
+}
+// 끄는 중 '한 일' 줄 위에 있는지 (있으면 그 칸을 강조)
+function doneHover(over){
+  document.querySelectorAll(".dcell.drop").forEach(x => x.classList.remove("drop"));
+  const cell = over && over.closest && over.closest(".gdone .dcell");
+  const area = over && over.closest && over.closest(".gdone .darea");
+  if (!area) return false;
+  (cell || area.querySelector(".dcell"))?.classList.add("drop");
+  return true;
+}
+// '한 일' 칩을 시간 칸·종일 줄로 끌어 내리면 캘린더로 되돌림
+function dragDone(e, dev, el){
+  e.preventDefault();
+  const days = viewDays(), dur = dev.allDay ? SET.dur : Math.max(15, Math.min((dev.end - dev.start) / 6e4, 1440));
+  let target = null, ghost = null, ts = null, adDay = null;
+  const clear = () => { if (ghost){ ghost.remove(); ghost = null; } };
+  drag(e, {
+    move(p){
+      const over = document.elementFromPoint(p.clientX, p.clientY);
+      const col = over && over.closest(".gcol"), area = over && over.closest(".gall .area");
+      el.style.opacity = ".4";
+      if (col){
+        target = "grid";
+        const d = days[+col.dataset.i], r = col.getBoundingClientRect(), m = clamp(Math.floor((p.clientY - r.top) / HOUR * 60 / SNAP) * SNAP, 0, 1440 - dur);
+        ts = dayMin(d, m);
+        if (!ghost || ghost.parentElement !== col){ clear(); ghost = h("div", {class:"ev draft ghost"}); col.append(ghost); }
+        ghost.style.cssText = `--c:${doneColor(dev)};top:${m / 60 * HOUR}px;height:${Math.max(dur / 60 * HOUR - 2, 16)}px;left:1px;width:calc(100% - 3px)`;
+        ghost.textContent = `${tt(dev)} · ${fmtT(ts)}`;
+        return;
+      }
+      if (area){
+        target = "allday";
+        const r = area.getBoundingClientRect(), i = clamp(Math.floor((p.clientX - r.left) / (r.width / days.length)), 0, days.length - 1);
+        adDay = days[i];
+        if (!ghost || ghost.parentElement !== area){ clear(); ghost = h("div", {class:"bar solid draft ghost"}); area.append(ghost); }
+        ghost.style.cssText = `--c:${doneColor(dev)};top:3px;height:22px;left:calc(${i / days.length * 100}% + 3px);width:calc(${100 / days.length}% - 6px)`;
+        ghost.textContent = `${tt(dev)} · 종일`;
+        return;
+      }
+      target = null; clear();
+    },
+    up(_, moved, cancel){
+      clear(); el.style.opacity = "";
+      if (cancel) return;
+      if (!moved){ openEdit(dev); return; }
+      if (target === "grid") restoreDone(dev, {allDay:false, start:ts, end:addMin(ts, dur)});
+      else if (target === "allday") restoreDone(dev, {allDay:true, start:sod(adDay), end:addDays(sod(adDay), 1)});
     }
   });
 }
@@ -2009,6 +2171,7 @@ function dragAllday(e, ev, el){
   drag(e, {
     move(p){
       const over = document.elementFromPoint(p.clientX, p.clientY);
+      if (doneHover(over)){ target = "done"; el.style.transform = ""; el.style.opacity = ".3"; if (ghost){ ghost.remove(); ghost = null; } return; }
       const col = over && over.closest(".gcol");
       if (col){
         target = "grid"; el.style.transform = ""; el.style.opacity = ".3";
@@ -2026,8 +2189,10 @@ function dragAllday(e, ev, el){
     },
     up(_, moved, cancel){
       if (ghost) ghost.remove();
+      doneHover(null);
       if (cancel){ renderStage(); return; }
       if (!moved){ select(ev); return; }
+      if (target === "done"){ markDone(ev); return; }
       if (target === "grid" && ts){ commitTimes(ev, {allDay:false, start:ts, end:addMin(ts, dur)}, _); return; }
       if (!di){ renderStage(); return; }
       commitTimes(ev, {start:addDays(ev.start, di), end:addDays(ev.end, di)}, _);
@@ -2214,6 +2379,96 @@ function offerUndo(msg, fn){
 }
 function doUndo(){ const fn = S.undo.pop(); if (fn) fn(); else toast("되돌릴 작업이 없어요"); }
 
+/* ----- 한 일 ----- */
+async function markDone(ev){
+  if (!ev || ev.draft || !S.be.caps.done || isDoneCal(ev.calId)) return;
+  if (ev.recurring && hasGuests(ev) && ev.organizerSelf){
+    const ok = await choose("반복 일정의 이 회차를 한 일로 보낼까요?", "이 회차가 캘린더에서 빠지면서 참석자 캘린더에서도 빠져요. 다른 회차는 그대로예요.", [["보내기", true, "pri"]]);
+    if (!ok){ renderStage(); return; }
+  }
+  if (S.panel && S.panel.key === keyOf(ev)) closePanel(true);
+  const move = canEdit(ev) && !ev.recurring && ev.organizerSelf;
+  localRemove(ev); S.sel = null; renderAll();
+  let r;
+  try { r = await mutate(() => S.be.markDone(ev, {move})); }
+  catch(err){ localAdd(ev); renderAll(); failToast(err); return; }
+  if (!calById(r.calId)) await refreshCals();
+  offerUndo(`'${tt(ev)}' 한 일로 보냈어요`, () => restoreDone({calId:r.calId, id:r.id, origCal:ev.calId, allDay:ev.allDay, start:ev.start, end:ev.end, title:ev.title}));
+}
+async function restoreDone(dev, ch){
+  localRemove(dev); renderAll();
+  try { await mutate(() => S.be.restoreDone(dev, ch)); toast(`'${tt(dev)}' 캘린더로 되돌렸어요`); }
+  catch(err){ if (findDone(keyOf(dev)) === undefined && dev.raw) localAdd(dev); renderAll(); failToast(err); }
+  if (S.donePanel) loadDonePanel();
+}
+async function purgeDone(dev){
+  const ok = await choose("한 일에서 완전히 지울까요?", `'${tt(dev)}' — 지우면 되돌릴 수 없어요.`, [["완전히 삭제", true, "dan"]]);
+  if (!ok) return;
+  localRemove(dev); renderAll();
+  try { await mutate(() => S.be.remove(dev, {scope:"one", notify:false})); toast("완전히 지웠어요"); }
+  catch(err){ localAdd(dev); renderAll(); failToast(err); }
+  if (S.donePanel) loadDonePanel();
+}
+function openDonePanel(){
+  if (!S.be || !S.be.caps.done) return;
+  if (S.panel && !closePanel()) return;
+  if (S.avail) exitAvail();
+  S.donePanel = {q:"", items:null};
+  renderDonePanel(); loadDonePanel();
+}
+function closeDonePanel(){
+  S.donePanel = null;
+  const pane = $("#panel"); pane.classList.remove("open"); pane.replaceChildren();
+  renderIdlePanel();
+}
+async function loadDonePanel(){
+  const now = new Date(), dc = S.cals.filter(c => c.done);
+  const res = await Promise.allSettled(dc.map(c => S.be.listEvents(c.id, addDays(now, -365), addDays(now, 60)).then(r => (r.items || []).map(x => norm(x, c.id)).filter(Boolean))));
+  if (!S.donePanel) return;
+  S.donePanel.items = res.flatMap(r => r.status === "fulfilled" ? r.value : []).sort((a, b) => b.start - a.start);
+  renderDonePanel();
+}
+function renderDonePanel(){
+  const D = S.donePanel; if (!D) return;
+  const list = h("div", {class:"dlist"});
+  const drawList = () => {
+    if (!D.items){ list.replaceChildren(h("div", {class:"note"}, "불러오는 중…")); return; }
+    const q = D.q.trim().toLowerCase();
+    const items = D.items.filter(e => !q || e.title.toLowerCase().includes(q) || (e.description || "").toLowerCase().includes(q) || (e.location || "").toLowerCase().includes(q));
+    if (!items.length){ list.replaceChildren(h("div", {class:"note dpempty"}, q ? "찾는 한 일이 없어요" : "아직 한 일이 없어요. 일정을 달력 위쪽 '한 일' 줄로 끌어 놓아 보세요.")); return; }
+    const out = []; let cur = "";
+    const thisYear = new Date().getFullYear();
+    for (const e of items){
+      const d = e.allDay ? sod(e.start) : logicalDay(e.start), k = ymd(d);
+      if (k !== cur){ cur = k; out.push(h("div", {class:"dgrp"}, (d.getFullYear() !== thisYear ? d.getFullYear() + "년 " : "") + fmtD(d))); }
+      out.push(h("div", {class:"drow"},
+        h("span", {class:"ck", style:`color:${doneColor(e)}`}, "✓"),
+        h("button", {class:"dtitle", title:"열기", onclick:() => { S.cursor = d; S.flashDay = ymd(d); afterNav(); openEdit(e); }},
+          h("span", {class:"tt"}, tt(e)), h("span", {class:"note"}, e.allDay ? "종일" : `${fmtT(e.start)} – ${fmtT(e.end)}`)),
+        h("button", {class:"ib sm", title:"캘린더로 되돌리기", "aria-label":"캘린더로 되돌리기", onclick:() => restoreDone(e)}, icon("left", 14)),
+        h("button", {class:"ib sm", title:"완전히 삭제", "aria-label":"완전히 삭제", onclick:() => purgeDone(e)}, icon("trash", 14))));
+    }
+    list.replaceChildren(...out);
+  };
+  const inp = h("input", {class:"inp bd", placeholder:"한 일 검색 (제목·메모·장소)", "aria-label":"한 일 검색", oninput: e => { D.q = e.target.value; drawList(); }});
+  inp.value = D.q;
+  drawList();
+  const n = D.items ? D.items.length : 0;
+  $("#panel").replaceChildren(h("div", {class:"pin"},
+    h("div", {class:"ph"}, h("span", {class:"ck big"}, "✓"), h("b", null, "한 일"), h("span", {class:"note"}, D.items ? ` ${n}개 · 최근 1년` : ""), h("span", {class:"sp"}),
+      h("button", {class:"ib", title:"닫기 (Esc)", "aria-label":"닫기", onclick:closeDonePanel}, icon("x"))),
+    h("div", {class:"pbody"}, inp, list)));
+  $("#panel").classList.add("open");
+}
+function doneMenuItems(dev){
+  return [
+    {label:"열기", icon:"ext", run:() => openEdit(dev)},
+    {label:"캘린더로 되돌리기", icon:"left", run:() => restoreDone(dev)},
+    {sep:true},
+    {label:"완전히 삭제", icon:"trash", danger:true, run:() => purgeDone(dev)}
+  ];
+}
+
 /* ----- 복사 · 붙여넣기 · 복제 · 메뉴 ----- */
 // 복제·붙여넣기에 쓰는 일정 내용 (참석자는 빼서 초대 메일이 다시 가지 않게)
 function copyFields(ev, start = ev.start, end = ev.end){
@@ -2257,8 +2512,10 @@ function eventMenuItems(ev){
   const sw = m => h("div", {class:"mrow"}, [["", calColor(ev.calId), "캘린더 색"], ...Object.entries(EVCOL).map(([k,[n,c]]) => [k, c, n])].map(([k,c,n]) =>
     h("button", {style:`--c:${c}`, title:n, "aria-label":n, "aria-pressed":String((ev.colorId || "") === k), onclick:() => { m.close(); applyChange(ev, {colorId:k}, {notify:false}); }})));
   const invited = caps.rsvp && ev.selfStatus && !ev.organizerSelf;
+  if (isDoneCal(ev.calId)) return doneMenuItems(ev);
   return [
     {label:"열기", key:"Enter", icon:"ext", run:() => openEdit(ev)},
+    caps.done ? {label:"한 일로 보내기", icon:"check", run:() => markDone(ev)} : null,
     caps.colors && editable ? {el: sw} : null,
     {sep:true},
     calWritable(ev.calId) || defaultCalId() ? {label:"복제", key:`${MOD} D`, icon:"dup", run:() => duplicateEvent(ev)} : null,
@@ -2278,6 +2535,8 @@ function eventMenuItems(ev){
 }
 function onStageContext(e){
   if (!S.be || !S.cals.length) return;
+  const dEl = e.target.closest("[data-dkey]");
+  if (dEl){ const dev = findDone(dEl.dataset.dkey); if (dev){ e.preventDefault(); openMenu(e.clientX, e.clientY, doneMenuItems(dev)); } return; }
   const evEl = e.target.closest("[data-key]");
   if (evEl){ const ev = findEv(evEl.dataset.key); if (!ev || ev.draft) return; e.preventDefault(); S.sel = keyOf(ev); renderStage(); openMenu(e.clientX, e.clientY, eventMenuItems(ev)); return; }
   const slot = S.hoverSlot; if (!slot) return;
@@ -2302,6 +2561,7 @@ function quickCreate(){
 }
 function openCreate(t){
   if (S.avail) exitAvail();
+  S.donePanel = null;
   if (S.panel && !closePanel()) return;
   const calId = defaultCalId();
   if (!calId){ toast("쓰기 권한이 있는 캘린더가 없어요"); return; }
@@ -2314,6 +2574,7 @@ function openCreate(t){
 }
 function openEdit(ev){
   if (S.avail) exitAvail();
+  S.donePanel = null;
   if (S.panel){ if (S.panel.key === keyOf(ev)) return; if (!closePanel()) return; }
   S.sel = keyOf(ev);
   openPanel("edit", ev);
@@ -2466,10 +2727,15 @@ function buildPanel(){
     }
     renderFoot();
   };
+  const isDone = !creating && isDoneCal(ev.calId);
   const head = h("div", {class:"ph"}, dot, calName, h("span", {class:"sp"}),
+    !creating && !isDone && caps.done ? h("button", {class:"ib", title:"한 일로 보내기 (캘린더에서 빼서 한 일에 모아 둠)", "aria-label":"한 일로 보내기", onclick:() => markDone(ev)}, icon("check")) : null,
     !creating ? h("button", {class:"ib", title:"더 보기", "aria-label":"더 보기", onclick: e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right - 220, r.bottom + 4, eventMenuItems(ev)); }}, icon("dots")) : null,
     h("button", {class:"ib", title:"닫기 (Esc)", "aria-label":"닫기", onclick:() => closePanel()}, icon("x")));
   const body = [];
+  if (isDone) body.push(h("div", {class:"donebox"}, h("span", {class:"ck"}, "✓"),
+    h("span", {class:"sp"}, "한 일", ev.doneAt ? h("span", {class:"note"}, ` · ${fmtD(new Date(ev.doneAt))}에 옮김`) : null),
+    h("button", {class:"btn sm", onclick:() => { closePanel(true); restoreDone(ev); }}, "캘린더로 되돌리기")));
   if (ro) body.push(h("div", {class:"ronote"}, "읽기 전용 일정이에요" + (caps.rsvp && ev.selfStatus ? " · 참석 여부는 응답할 수 있어요" : "")));
   const title = h("textarea", {class:"ptitle", rows:"1", placeholder: creating ? "새 일정" : "(제목 없음)", "aria-label":"제목", disabled: ro || null,
     oninput: e => { f.title = e.target.value.replace(/\n/g, " "); growTitle(); touch(); },
@@ -2601,8 +2867,9 @@ function buildPanel(){
 
   // 캘린더 (기존 일정은 같은 계정 안의 캘린더로만 옮길 수 있음 - Google API 제약)
   const evAcct = calById(ev.calId)?.acct;
-  const calChoices = creating ? S.cals.filter(c => calWritable(c.id))
-    : (caps.move && !ev.recurring && canEdit(ev)) ? S.cals.filter(c => calWritable(c.id) && c.acct === evAcct)
+  const calChoices = creating ? S.cals.filter(c => calWritable(c.id) && !c.done)
+    : isDoneCal(ev.calId) ? S.cals.filter(c => c.id === f.calId)
+    : (caps.move && !ev.recurring && canEdit(ev)) ? S.cals.filter(c => calWritable(c.id) && c.acct === evAcct && !c.done)
     : S.cals.filter(c => c.id === f.calId);
   const opt = c => h("option", {value:c.id, selected: c.id === f.calId || null}, c.name);
   const groupAccts = [...new Set(calChoices.map(c => c.acct).filter(Boolean))];
@@ -2755,6 +3022,7 @@ function paletteCommands(){
     ["시간 칸 크게", `⇧${MOD} .`, () => zoomHours(1), "zoom in 확대", "plus"],
     ["시간 칸 작게", `⇧${MOD} ,`, () => zoomHours(-1), "zoom out 축소", "plus"],
     ["회의 참가", `${MOD} J`, () => joinMeeting(S.sel && findEv(S.sel)), "join meet zoom 참가", "video"],
+    ["한 일 모아 보기", "", openDonePanel, "done completed 완료 한일", "check"],
     ["Google 계정 추가", "", addAccount, "add account 계정 연결 multi", "plus"],
     ["지금 동기화", "R", () => { fetchEvents(); toast("동기화했어요"); }, "refresh sync 새로고침", "refresh"],
     ["설정 열기", `${MOD} ,`, openSettings, "settings preferences", "gear"],
@@ -2890,6 +3158,7 @@ function openSettings(){
   const m = modal([
     h("h2", null, "설정"),
     h("div", {class:"setgrid"},
+      S.be && S.be.caps.done ? row("한 일 줄", sel(SET.showDone === false ? 0 : 1, [[1,"표시"],[0,"숨김"]], v => { SET.showDone = v === "1"; apply(); }, "한 일 줄"), "주·일 보기 맨 위의 '한 일' 줄") : null,
       row("하루 시작", sel(SET.dayStart, [[0,"자정 (0시)"],[1,"새벽 1시"],[2,"새벽 2시"],[3,"새벽 3시"],[4,"새벽 4시"],[5,"새벽 5시"],[6,"새벽 6시"]], v => { SET.dayStart = +v; S.cursor = logicalToday(); apply(); }, "하루 시작"), "이 시각 전의 일정은 달력에서 전날 칸에 보여요 (실제 날짜는 그대로)"),
       row("주 시작 요일", sel(SET.weekStart, [[0,"일요일"],[1,"월요일"]], v => { SET.weekStart = +v; apply(); }, "주 시작 요일")),
       row("주말", sel(SET.weekends ? 1 : 0, [[1,"표시"],[0,"숨김"]], v => { SET.weekends = v === "1"; apply(); }, "주말")),
@@ -3091,6 +3360,7 @@ document.addEventListener("keydown", e => {
     if (e.isComposing) return;
     if (closeTop()){ e.preventDefault(); return; }
     if (S.avail){ exitAvail(); return; }
+    if (S.donePanel && !S.panel){ closeDonePanel(); return; }
     if (S.panel){ if (typing) e.target.blur(); closePanel(); return; }
     if (S.sel){ S.sel = null; renderStage(); }
     if (S.clip && S.clip.cut){ S.clip = null; toast("잘라내기를 취소했어요"); }
