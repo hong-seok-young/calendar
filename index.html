@@ -1960,7 +1960,7 @@ function dragTimed(e, ev, el, resize){
   const days = viewDays(), col0 = el.closest(".gcol"), i0 = +col0.dataset.i, day0 = days[i0];
   const pm0 = (e.clientY - col0.getBoundingClientRect().top) / HOUR * 60;
   const c0 = dayMin(day0, 0), dur = (ev.end - ev.start) / 6e4, sMin = (ev.start - c0) / 6e4;
-  let ns = ev.start, ne = ev.end;
+  let ns = ev.start, ne = ev.end, toAll = false, allDayTarget = null, barGhost = null;
   drag(e, {
     move(p){
       if (resize){
@@ -1969,6 +1969,17 @@ function dragTimed(e, ev, el, resize){
         el.style.height = Math.max(((ne - Math.max(+ev.start, +c0)) / 36e5 * HOUR) - 2, 16) + "px";
         el.classList.add("drag"); setMeta(el, ev.start, ne);
       } else {
+        const over = document.elementFromPoint(p.clientX, p.clientY), area = over && over.closest(".gall .area");
+        if (area){
+          toAll = true; el.style.opacity = ".3";
+          const r = area.getBoundingClientRect(), i = clamp(Math.floor((p.clientX - r.left) / (r.width / days.length)), 0, days.length - 1);
+          allDayTarget = days[i];
+          if (!barGhost){ barGhost = h("div", {class:"bar solid draft ghost"}); area.append(barGhost); }
+          barGhost.style.cssText = `--c:${evColor(ev)};top:3px;height:22px;left:calc(${i / days.length * 100}% + 3px);width:calc(${100 / days.length}% - 6px)`;
+          barGhost.textContent = `${tt(ev)} · 종일`;
+          return;
+        }
+        toAll = false; el.style.opacity = ""; if (barGhost){ barGhost.remove(); barGhost = null; }
         const {i, mins, col} = gridPos(p);
         const sm = snap(sMin + (mins - pm0));
         ns = dayMin(days[i], sm); ne = addMin(ns, dur);
@@ -1980,8 +1991,10 @@ function dragTimed(e, ev, el, resize){
       }
     },
     up(_, moved, cancel){
+      if (barGhost) barGhost.remove();
       if (cancel){ renderStage(); return; }
       if (!moved){ select(ev); return; }
+      if (toAll && allDayTarget){ commitTimes(ev, {allDay:true, start:sod(allDayTarget), end:addDays(sod(allDayTarget), 1)}, _); return; }
       if (+ns === +ev.start && +ne === +ev.end){ renderStage(); return; }
       commitTimes(ev, {start:ns, end:ne}, _);
     }
@@ -1990,12 +2003,32 @@ function dragTimed(e, ev, el, resize){
 function dragAllday(e, ev, el){
   const area = el.closest(".area"), days = viewDays(), n = days.length;
   const idx = p => { const r = area.getBoundingClientRect(); return clamp(Math.floor((p.clientX - r.left) / (r.width / n)), 0, n-1); };
-  const i0 = idx(e); let di = 0;
+  const i0 = idx(e); let di = 0, target = "allday", ghost = null, ts = null;
+  // 시간 칸에 놓았을 때의 길이: 종일 일정은 기본 일정 길이, 24시간 넘는 시간 일정은 그대로(최대 하루)
+  const dur = ev.allDay ? SET.dur : Math.min((ev.end - ev.start) / 6e4, 1440);
   drag(e, {
-    move(p){ const i = idx(p); di = dayDiff(days[i], days[i0]); el.classList.add("drag"); el.style.opacity = ".9"; el.style.transform = `translateX(${(i - i0) * area.getBoundingClientRect().width / n}px)`; },
+    move(p){
+      const over = document.elementFromPoint(p.clientX, p.clientY);
+      const col = over && over.closest(".gcol");
+      if (col){
+        target = "grid"; el.style.transform = ""; el.style.opacity = ".3";
+        const d = days[+col.dataset.i], r = col.getBoundingClientRect();
+        const m = clamp(Math.floor((p.clientY - r.top) / HOUR * 60 / SNAP) * SNAP, 0, 1440 - Math.min(dur, 1440));
+        ts = dayMin(d, m);
+        if (!ghost || ghost.parentElement !== col){ if (ghost) ghost.remove(); ghost = h("div", {class:"ev draft ghost"}); col.append(ghost); }
+        ghost.style.cssText = `--c:${evColor(ev)};top:${m / 60 * HOUR}px;height:${Math.max(dur / 60 * HOUR - 2, 16)}px;left:1px;width:calc(100% - 3px)`;
+        ghost.textContent = `${tt(ev)} · ${fmtT(ts)}`;
+        return;
+      }
+      target = "allday"; if (ghost){ ghost.remove(); ghost = null; }
+      const i = idx(p); di = dayDiff(days[i], days[i0]);
+      el.classList.add("drag"); el.style.opacity = ".9"; el.style.transform = `translateX(${(i - i0) * area.getBoundingClientRect().width / n}px)`;
+    },
     up(_, moved, cancel){
+      if (ghost) ghost.remove();
       if (cancel){ renderStage(); return; }
       if (!moved){ select(ev); return; }
+      if (target === "grid" && ts){ commitTimes(ev, {allDay:false, start:ts, end:addMin(ts, dur)}, _); return; }
       if (!di){ renderStage(); return; }
       commitTimes(ev, {start:addDays(ev.start, di), end:addDays(ev.end, di)}, _);
     }
@@ -2020,7 +2053,7 @@ function select(ev){ if (ev.draft) return; openEdit(ev); }
 function commitTimes(ev, ch, p){
   if (ev.draft){
     Object.assign(S.draft, ch);
-    if (S.panel && S.panel.mode === "create"){ Object.assign(S.panel.f, {start:S.draft.start, end:S.draft.end}); buildPanel(); }
+    if (S.panel && S.panel.mode === "create"){ Object.assign(S.panel.f, {start:S.draft.start, end:S.draft.end, allDay:S.draft.allDay}); buildPanel(); }
     renderStage(); return;
   }
   const mod = p && (p.metaKey || p.ctrlKey), alt = p && p.altKey, shift = p && p.shiftKey;
