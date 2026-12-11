@@ -237,6 +237,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .past{opacity:.55}
 .ev.sel,.bar.sel{background:var(--c);color:var(--tc);box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:5;opacity:1}
 .ev.sel .m{color:inherit;opacity:.85}
+.grp::after{content:attr(data-n);position:absolute;top:-8px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.ev.grp,.bar.grp{overflow:visible}
 .needs{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--c) var(--fill),var(--bg)) 0 6px,color-mix(in srgb,var(--c) 10%,var(--bg)) 6px 12px) !important;outline:1px dashed var(--c);outline-offset:-1px}
 .tent{outline:1px dashed var(--c);outline-offset:-1px}
 .declined{opacity:.45}.declined .t,.declined .tt{text-decoration:line-through}
@@ -1306,7 +1308,7 @@ const findEv = key => allEvents().find(e => keyOf(e) === key);
 // '한 일' 보관함에 있는 일정들 (표시 여부와 상관없이)
 const isDoneCal = id => !!(calById(id) && calById(id).done);
 // 저장 중인 한 일(doneTmp)·되돌리는 중인 일정(backTmp)은 Google 값이 들어올 때까지 화면에 먼저 보여 줌
-S.doneTmp = []; S.backTmp = [];
+S.doneTmp = []; S.backTmp = []; S.multi = new Set();   // multi: Ctrl/Shift+클릭으로 함께 고른 일정들
 function doneEvents(){
   const out = []; for (const c of S.cals) if (c.done) out.push(...(S.events.get(c.id) || []));
   const ids = new Set(out.flatMap(e => [e.id, e.origId]).filter(Boolean));
@@ -1334,13 +1336,17 @@ let refetchT;
 function scheduleRefetch(ms = 700){ clearTimeout(refetchT); refetchT = setTimeout(() => fetchEvents(), ms); }
 
 async function init(){
-  S.loading = true; S.error = null; renderAll();
+  S.loading = true; S.error = null;
+  const cached = !S.cals.length && await loadCache();
+  renderAll();
+  const before = S.cals.map(c => c.id).sort().join();
   try {
     const cals = await S.be.listCalendars();
     applyCalPrefs(cals);
     S.cals = cals; S.account = S.be.account || "";
   } catch(e){ S.loading = false; handleErr(e); renderAll(); return; }
-  S.loading = false; S.fetched = null; syncAuth();
+  S.loading = false; syncAuth();
+  if (!cached || S.cals.map(c => c.id).sort().join() !== before) S.fetched = null;   // 캘린더가 바뀌었으면 처음부터
   if (!S.cals.length && S.mode === "google"){ S.authNeeded = true; renderAll(); return; }
   renderAll(); await fetchEvents();
   if (S.pendingNew){ S.pendingNew = false; quickCreate(); }
@@ -1373,38 +1379,122 @@ async function refreshCals(){
   S.cals = cals;
   if (!sameSet){ S.fetched = null; await fetchEvents(); } else renderAll();
 }
-async function fetchEvents(){
-  if (!S.be || !S.cals.length) return;
-  if (Date.now() - lastCalSync > 60e3) refreshCals();
-  syncAuth();
-  if (S.authNeeded && S.mode !== "google") return;
-  const [a,b] = range(); const fa = addDays(a, -7), fb = addDays(b, 7);
-  // 로그인이 만료된 계정의 캘린더는 건너뛰고 이전에 받은 일정을 유지
-  const ids = S.cals.map(c => c.id).filter(id => !S.be.ready || S.be.ready(id));
-  if (!ids.length){ renderBanner(); renderStatus(); return; }
-  if (S.pending || modals.some(m => m.box.querySelector(".acts"))){ scheduleRefetch(1500); return; }   // 저장 중이거나 묻는 창이 열려 있으면 받기 전에 미룸
-  const gen = ++S.gen, mut = S.mut;
-  S.loading = true; S.fetchAt = Date.now(); renderStatus();
-  const res = await Promise.allSettled(ids.map(id => S.be.listEvents(id, fa, fb)));
-  if (gen !== S.gen) return;
-  S.loading = false;
-  if (mut !== S.mut || S.pending || modals.some(m => m.box.querySelector(".acts"))){ scheduleRefetch(1500); renderStatus(); return; }
-  let err = null; const next = new Map();
-  for (const c of S.cals) if (!ids.includes(c.id)) next.set(c.id, S.events.get(c.id) || []);
+// ===== 일정 불러오기 =====
+// 받아 둔 기간(S.fetched)은 앞뒤 몇 달로 넓게 유지하고, 화면을 넘기면 받아 둔 일정을 바로 보여 준다.
+// 새로 받기는 지금 화면 주변(앞뒤 2주)만 해서 받아 둔 것과 합침. 받아 둔 일정은 이 브라우저(IndexedDB)에도 저장해 다음에 바로 띄움
+const WARM_DAYS = 120;   // 지금 화면에서 앞뒤로 미리 받아 둘 기간(일)
+function hotRange(){ const [a,b] = range(); return [addDays(a, -14), addDays(b, 14)]; }
+// 받아 온 일정을 [a,b) 기간에 합치기: 그 기간에 걸친 옛 일정은 빼고 새로 받은 것으로
+const evSig = (list, a, b) => list.filter(x => x.start < b && x.end > a && !x.pending).map(x => x.id + ":" + ((x.raw && (x.raw.etag || x.raw.updated)) || +x.start + "/" + +x.end + "/" + x.title)).sort().join("|");
+function mergeRange(ids, res, a, b, replace){
+  const next = new Map(S.events); let err = null; S.merged = !!replace;
   res.forEach((r, i) => {
     const id = ids[i];
     if (r.status === "fulfilled"){
       const {items, role} = r.value || {};
       if (role){ const c = calById(id); if (c) c.role = role; }
-      next.set(id, (items || []).map(x => norm(x, id)).filter(Boolean));
-    } else { err = err || r.reason; next.set(id, S.events.get(id) || []); }
+      const fresh = (items || []).map(x => norm(x, id)).filter(Boolean);
+      const old = next.get(id) || [];
+      if (!S.merged && (old.some(x => x.pending && x.start < b && x.end > a) || evSig(old, a, b) !== evSig(fresh, a, b))) S.merged = true;
+      const keep = replace ? [] : old.filter(x => !(x.start < b && x.end > a));
+      next.set(id, keep.concat(fresh));
+    } else err = err || r.reason;
   });
-  S.events = next; S.fetched = {a:fa, b:fb}; dropSettledTmp();
+  S.events = next;
+  return err;
+}
+function readyIds(){ return S.cals.map(c => c.id).filter(id => !S.be.ready || S.be.ready(id)); }
+const busyWrite = () => S.pending || modals.some(m => m.box.querySelector(".acts"));
+async function fetchEvents(){
+  if (!S.be || !S.cals.length) return;
+  if (Date.now() - lastCalSync > 60e3) refreshCals();
+  syncAuth();
+  if (S.authNeeded && S.mode !== "google") return;
+  // 로그인이 만료된 계정의 캘린더는 건너뛰고 이전에 받은 일정을 유지
+  const ids = readyIds();
+  if (!ids.length){ renderBanner(); renderStatus(); return; }
+  if (busyWrite()){ scheduleRefetch(1500); return; }   // 저장 중이거나 묻는 창이 열려 있으면 받기 전에 미룸
+  const [a, b] = hotRange(), W = S.fetched;
+  const replace = !W || b < W.a || a > W.b;   // 받아 둔 기간과 이어지지 않으면(멀리 건너뜀) 새로 시작
+  const gen = ++S.gen, mut = S.mut;
+  S.loading = true; S.fetchAt = Date.now(); renderStatus();
+  const res = await Promise.allSettled(ids.map(id => S.be.listEvents(id, a, b)));
+  if (gen !== S.gen) return;
+  S.loading = false;
+  if (mut !== S.mut || busyWrite()){ scheduleRefetch(1500); renderStatus(); return; }
+  const W2 = S.fetched;   // 기다리는 사이 미리 받기로 넓어졌을 수 있음
+  const tmpN = S.doneTmp.length + S.backTmp.length;
+  const err = mergeRange(ids, res, a, b, replace), changed = S.merged || !W2;
+  S.fetched = replace || !W2 ? {a, b} : {a: W2.a < a ? W2.a : a, b: W2.b > b ? W2.b : b};
+  dropSettledTmp();
+  const redraw = changed || tmpN !== S.doneTmp.length + S.backTmp.length || !S.lastSync || !!err !== !!S.error;
   if (S.panel && S.panel.needsReload && !S.panel.dirty){ const fresh = findEv(S.panel.key); if (fresh){ S.panel.needsReload = false; openPanel("edit", fresh); } }
   if (err) handleErr(err); else { S.error = null; S.lastSync = Date.now(); }
-  if (S.dragging || S.pressing || modals.length) S.needRender = true; else renderAll();
+  if (!redraw) renderStatus();   // 바뀐 게 없으면 다시 그리지 않음 (깜빡임·렉 방지)
+  else if (S.dragging || S.pressing || modals.length) S.needRender = true; else renderAll();
+  if (S.staleFar){ S.staleFar = false; S.reval = splitRange(S.fetched.a, a).concat(splitRange(b, S.fetched.b)); }
+  if (changed) saveCache();
+  setTimeout(warm, 300);
 }
-function ensureRange(){ const [a,b] = range(); if (!S.fetched || a < S.fetched.a || dayMin(b, 0) > S.fetched.b) fetchEvents(); }
+function splitRange(a, b){ const out = []; for (let x = a; x < b; x = addDays(x, 61)) out.push([x, addDays(x, 61) < b ? addDays(x, 61) : b]); return out; }
+// 지금 화면 앞뒤 WARM_DAYS일까지 두 달씩 조금씩 미리 받아 둠 (화면은 다시 그리지 않음)
+let warmBusy = false;
+async function warm(){
+  if (warmBusy || !S.be || !S.fetched || document.hidden) return;
+  const [va, vb] = range(), W = S.fetched, ta = addDays(va, -WARM_DAYS), tb = addDays(vb, WARM_DAYS);
+  let a, b, reval = false;
+  if (S.reval && S.reval.length){ [a, b] = S.reval.shift(); reval = true; }
+  else if (W.b < tb){ a = W.b; b = addDays(W.b, 61) < tb ? addDays(W.b, 61) : tb; }       // 앞으로(미래)를 먼저
+  else if (W.a > ta){ b = W.a; a = addDays(W.a, -61) > ta ? addDays(W.a, -61) : ta; }
+  else return;
+  const ids = readyIds(); if (!ids.length || busyWrite()) return;
+  warmBusy = true;
+  try {
+    const mut = S.mut;
+    const res = await Promise.allSettled(ids.map(id => S.be.listEvents(id, a, b)));
+    if (S.fetched !== W || mut !== S.mut || busyWrite()){ if (reval) S.staleFar = true; return; }
+    if (res.some(r => r.status === "rejected")){ if (reval) S.staleFar = true; return; }   // 실패하면 다음 기회에
+    mergeRange(ids, res, a, b, false);
+    if (!reval) S.fetched = {a: W.a < a ? W.a : a, b: W.b > b ? W.b : b};
+    if (reval && S.merged){ if (S.dragging || S.pressing || modals.length) S.needRender = true; else renderAll(); }
+    saveCache();
+  } finally { warmBusy = false; }
+  setTimeout(warm, 400);
+}
+
+// ----- 받아 둔 일정을 이 브라우저에 저장 (Google 모드만, 연결 해제하면 지움) -----
+const idb = (() => {
+  let p = null;
+  const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open("calendar-cache", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const run = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction("kv", mode), q = fn(t.objectStore("kv")); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+  return {get: k => run("readonly", st => st.get(k)), set: (k, v) => run("readwrite", st => st.put(v, k)), del: k => run("readwrite", st => st.delete(k))};
+})();
+const cacheKey = () => S.mode === "google" && S.be && S.be.accounts ? "g:" + S.be.accounts().map(a => a.email).sort().join(",") : null;
+let saveCacheT = null;
+function saveCache(){
+  clearTimeout(saveCacheT);
+  saveCacheT = setTimeout(() => (window.requestIdleCallback || (f => f()))(() => {
+    const k = cacheKey(); if (!k || !S.fetched || !window.indexedDB) return;
+    const ev = {};
+    for (const [id, arr] of S.events) ev[id] = arr.filter(x => !x.pending && x.raw && x.raw.id).map(x => x.raw);
+    idb.set(k, {v:1, a:+S.fetched.a, b:+S.fetched.b, cals:S.cals.map(c => Object.assign({}, c)), ev, at:Date.now()}).catch(() => {});
+  }, {timeout:5000}), 1500);
+}
+async function loadCache(){
+  const k = cacheKey(); if (!k || !window.indexedDB) return false;
+  let snap = null; try { snap = await idb.get(k); } catch(e){}
+  if (!snap || snap.v !== 1 || !snap.cals || !snap.cals.length) return false;
+  if (S.cals.length) return false;   // 그사이 이미 새 목록을 받았으면 쓰지 않음
+  S.cals = snap.cals; applyCalPrefs(S.cals);
+  S.events = new Map(Object.entries(snap.ev || {}).map(([id, raws]) => [id, raws.map(r => norm(r, id)).filter(Boolean)]));
+  S.fetched = {a:new Date(snap.a), b:new Date(snap.b)};
+  return true;
+}
+function ensureRange(){
+  const [a,b] = range();
+  if (!S.fetched || a < S.fetched.a || dayMin(b, 0) > S.fetched.b) fetchEvents();   // 아직 안 받은 기간: 바로 받기
+  else { scheduleRefetch(900); warm(); }                                              // 받아 둔 기간: 바로 보이고, 멈추면 새로 고침
+}
 
 function errMsg(e){
   if (!e) return "";
@@ -1459,6 +1549,7 @@ async function disconnect(){
     [[demo ? "데모 종료" : "연결 해제", true, "dan"]]);
   if (!ok) return;
   closePanel(true);
+  const ck = cacheKey(); if (ck) idb.del(ck).catch(() => {});
   if (S.be && S.be.signOut) S.be.signOut();
   store("cal.mode", null);
   Object.assign(S, {be:null, mode:null, cals:[], events:new Map(), fetched:null, authNeeded:false, error:null, lastSync:0, sel:null, undo:[], doneTmp:[], backTmp:[]});
@@ -1834,7 +1925,7 @@ function connectView(){
 /* ----- time grid ----- */
 function evCls(e, base){
   const now = Date.now();
-  return [base, e.draft ? "draft" : "", S.sel === keyOf(e) ? "sel" : "", !e.draft && +e.end < now ? "past" : "",
+  return [base, e.draft ? "draft" : "", S.sel === keyOf(e) || S.multi.has(keyOf(e)) ? "sel" : "", !e.draft && +e.end < now ? "past" : "",
     e.selfStatus === "needsAction" ? "needs" : "", e.selfStatus === "tentative" ? "tent" : "", e.selfStatus === "declined" ? "declined" : ""].filter(Boolean).join(" ");
 }
 function layout(segs){
@@ -1864,7 +1955,8 @@ function gridView(){
   const days = viewDays(), n = days.length, t = logicalToday(), now = new Date();
   const zones = [...SET.tzs, TZ];
   const cols = `grid-template-columns:${gutterWidth()}px repeat(${n},minmax(0,1fr))`;
-  const list = allEvents();
+  const va = days[0], vb = dayMin(addDays(days[n - 1], 1), 0);
+  const list = allEvents().filter(e => e.start < vb && e.end > va);
   const flash = S.flashDay; S.flashDay = null;
 
   const head = h("div", {class:"ghead", style:cols},
@@ -1956,7 +2048,8 @@ function monthView(stageH){
   const mflash = S.flashDay; S.flashDay = null;
   const rowH = ((stageH || 600) - 30) / weeks;
   const maxL = Math.max(1, Math.floor((rowH - 30) / 22));
-  const list = allEvents();
+  const mb = dayMin(addDays(start, weeks * 7), 0);
+  const list = allEvents().filter(e => e.start < mb && e.end > start);
   const head = h("div", {class:"mhead"}, Array.from({length:7}, (_,i) => h("div", {class:wdCls((SET.weekStart + i) % 7).trim()}, DOW[(SET.weekStart + i) % 7])));
   const rows = [];
   for (let w = 0; w < weeks; w++){
@@ -2136,7 +2229,7 @@ function onStageDown(e){
   const inGrid = e.target.closest(".gcol, .gall .area");
   const dbl = inGrid ? isDoubleTap(e) : false;
   if (S.panel && !touch && !dbl){ e.preventDefault(); closePanel(); return; }
-  if (S.sel){ S.sel = null; document.querySelectorAll("#stage .sel").forEach(x => x.classList.remove("sel")); }
+  if (S.sel || S.multi.size){ S.sel = null; S.multi.clear(); document.querySelectorAll("#stage .sel").forEach(x => x.classList.remove("sel")); }
   const gcol = e.target.closest(".gcol");
   if (gcol) return startCreateGrid(e, gcol, touch, dbl);
   const area = e.target.closest(".gall .area");
@@ -2196,7 +2289,7 @@ function startEvDrag(e, ev, el, resize){
   e.preventDefault();
   if (ev.pending) return;   // 저장 중 (곧 Google 값으로 바뀜)
   if (!canEdit(ev) || e.pointerType === "touch" && !ev.draft && S.sel !== keyOf(ev)){
-    drag(e, {threshold:6, move(){}, up(_, moved, cancel){ if (!moved && !cancel) select(ev); }});
+    drag(e, {threshold:6, move(){}, up(_, moved, cancel){ if (!moved && !cancel) clickEv(ev, _); }});
     return;
   }
   if (el.closest(".gcol")) return dragTimed(e, ev, el, resize);
@@ -2207,10 +2300,11 @@ function dragTimed(e, ev, el, resize){
   const days = viewDays(), col0 = el.closest(".gcol"), i0 = +col0.dataset.i, day0 = days[i0];
   const pm0 = (e.clientY - col0.getBoundingClientRect().top) / HOUR * 60;
   const c0 = dayMin(day0, 0), dur = (ev.end - ev.start) / 6e4, sMin = (ev.start - c0) / 6e4;
-  let ns = ev.start, ne = ev.end, toAll = false, allDayTarget = null, barGhost = null, toDone = false;
+  let ns = ev.start, ne = ev.end, toAll = false, allDayTarget = null, barGhost = null, toDone = false, group;
   drag(e, {
     nav: resize ? null : () => { barGhost = null; hideCopies(keyOf(ev), el, "hide"); },
     move(p){
+      if (group === undefined) group = resize ? null : groupOf(ev, el);
       if (resize){
         const m = snap((p.clientY - col0.getBoundingClientRect().top) / HOUR * 60);
         ne = new Date(Math.max(+ev.start + SNAP*6e4, +dayMin(day0, m)));
@@ -2244,7 +2338,13 @@ function dragTimed(e, ev, el, resize){
       if (barGhost) barGhost.remove();
       doneHover(null);
       if (cancel){ renderStage(); return; }
-      if (!moved){ select(ev); return; }
+      if (!moved){ clickEv(ev, _); return; }
+      if (group){   // 함께 고른 일정들: 같은 만큼 옮김 (종일 일정은 날짜만)
+        if (toDone){ (async () => { const g = group.slice(); S.multi.clear(); for (const x of g) await markDone(x); })(); return; }
+        if (toAll && allDayTarget){ moveGroup(group, shiftDays(dayDiff(allDayTarget, logicalDay(ev.start)))); return; }
+        if (+ns === +ev.start){ renderStage(); return; }
+        moveGroup(group, shiftMs(ns - ev.start)); return;
+      }
       if (toDone){ markDone(ev); return; }
       if (toAll && allDayTarget){ commitTimes(ev, {allDay:true, start:sod(allDayTarget), end:addDays(sod(allDayTarget), 1)}, _); return; }
       if (+ns === +ev.start && +ne === +ev.end){ renderStage(); return; }
@@ -2309,11 +2409,13 @@ function dragAllday(e, ev, el){
   const i0 = idx(e), day0 = days[i0]; let di = 0, target = "allday", ghost = null, ts = null, bar = null;
   const sDay = ev.allDay ? sod(ev.start) : logicalDay(ev.start), eDay = ev.allDay ? lastDayOf(ev) : logicalDay(addMin(ev.end, -1));
   const dropBar = () => { if (bar){ bar.remove(); bar = null; } };
+  let group;
   // 시간 칸에 놓았을 때의 길이: 종일 일정은 기본 일정 길이, 24시간 넘는 시간 일정은 그대로(최대 하루)
   const dur = ev.allDay ? SET.dur : Math.min((ev.end - ev.start) / 6e4, 1440);
   drag(e, {
     nav: () => { ghost = null; bar = null; hideCopies(keyOf(ev), el, "fade"); },
     move(p){
+      if (group === undefined) group = groupOf(ev, el);
       const over = document.elementFromPoint(p.clientX, p.clientY);
       if (doneHover(over)){ target = "done"; el.style.transform = ""; el.style.opacity = ".3"; dropBar(); if (ghost){ ghost.remove(); ghost = null; } return; }
       const col = over && over.closest(".gcol");
@@ -2345,7 +2447,13 @@ function dragAllday(e, ev, el){
       if (ghost) ghost.remove(); dropBar();
       doneHover(null);
       if (cancel){ renderStage(); return; }
-      if (!moved){ select(ev); return; }
+      if (!moved){ clickEv(ev, _); return; }
+      if (group){
+        if (target === "done"){ (async () => { const g = group.slice(); S.multi.clear(); for (const x of g) await markDone(x); })(); return; }
+        const d = target === "grid" && ts ? dayDiff(logicalDay(ts), ev.allDay ? sod(ev.start) : logicalDay(ev.start)) : di;
+        if (!d){ renderStage(); return; }
+        moveGroup(group, shiftDays(d)); return;
+      }
       if (target === "done"){ markDone(ev); return; }
       if (target === "grid" && ts){ commitTimes(ev, {allDay:false, start:ts, end:addMin(ts, dur)}, _); return; }
       if (!di){ renderStage(); return; }
@@ -2359,17 +2467,81 @@ function dragMonth(e, ev, el){
   let d1 = d0; const span = dayDiff(ev.allDay ? lastDayOf(ev) : logicalDay(addMin(ev.end, -1)), base);
   drag(e, {
     nav: () => hideCopies(keyOf(ev), el, "fade"),
-    move(p){ const d = monthDateAt(p); if (d) d1 = d; const a = addDays(base, dayDiff(d1, d0)); hiRange(ymd(a), ymd(addDays(a, span))); el.classList.add("drag"); },
+    move(p){ if (!el.classList.contains("grp")) groupOf(ev, el); const d = monthDateAt(p); if (d) d1 = d; const a = addDays(base, dayDiff(d1, d0)); hiRange(ymd(a), ymd(addDays(a, span))); el.classList.add("drag"); },
     up(_, moved, cancel){
       hiRange(null); el.classList.remove("drag");
       if (cancel) return;
-      if (!moved){ select(ev); return; }
-      const di = dayDiff(d1, d0); if (!di) return;
+      if (!moved){ clickEv(ev, _); return; }
+      const di = dayDiff(d1, d0); if (!di){ renderStage(); return; }
+      if (S.multi.size > 1 && S.multi.has(keyOf(ev))){ moveGroup(multiEvs(), shiftDays(di)); return; }
       commitTimes(ev, {start:addDays(ev.start, di), end:addDays(ev.end, di)}, _);
     }
   });
 }
 function select(ev){ if (ev.draft) return; openEdit(ev); }
+function clickEv(ev, p){
+  if (p && (p.ctrlKey || p.metaKey || p.shiftKey) && !ev.draft){ toggleMulti(ev); return; }
+  if (S.multi.size){ S.multi.clear(); }
+  select(ev);
+}
+function toggleMulti(ev){
+  const k = keyOf(ev);
+  if (!S.multi.size && S.sel && S.sel !== k && findEv(S.sel)) S.multi.add(S.sel);   // 이미 열어 둔 일정도 함께
+  if (S.multi.has(k)) S.multi.delete(k); else S.multi.add(k);
+  if (S.panel) closePanel();
+  S.sel = null; renderStage();
+  const n = S.multi.size;
+  if (n) toast(n > 1 ? `${n}개 골랐어요 · 끌어서 함께 옮기기 · Delete 삭제 · Esc 해제` : "1개 골랐어요 · Ctrl/Shift+클릭으로 더 고르기");
+}
+const multiEvs = () => [...S.multi].map(k => findEv(k)).filter(Boolean);
+// 고른 일정 여러 개를 함께 옮기기. shiftFn(일정) → 바꿀 시간
+async function moveGroup(evs, shiftFn){
+  const items = evs.filter(e => canEdit(e) && !e.pending && !e.draft);
+  if (!items.length){ renderStage(); return; }
+  let notify = false;
+  if (S.be.caps.guests && items.some(e => e.organizerSelf && hasGuests(e))){
+    const r = await choose("참석자에게 알릴까요?", "옮긴 일정 중에 참석자가 있는 일정이 있어요.", [["보내기", 1, "pri"], ["보내지 않기", 2]]);
+    if (!r){ renderStage(); return; }
+    notify = r === 1;
+  }
+  const res = await Promise.all(items.map(e => doUpdate(e, shiftFn(e), {scope:"one", notify, quiet:true})));
+  const done = res.map((a, i) => [a, items[i]]).filter(([a]) => a);
+  S.multi = new Set(done.map(([a]) => keyOf(a))); renderStage();
+  if (!done.length) return;
+  offerUndo(`${done.length}개 일정을 옮겼어요`, async () => {
+    const back = await Promise.all(done.map(([a, e]) => doUpdate(findEv(keyOf(a)) || a, {start:e.start, end:e.end, allDay:e.allDay}, {scope:"one", notify, quiet:true})));
+    S.multi = new Set(back.filter(Boolean).map(keyOf)); renderStage(); toast("되돌렸어요");
+  });
+}
+const shiftDays = d => e => ({start:addDays(e.start, d), end:addDays(e.end, d)});
+const shiftMs = ms => e => e.allDay ? shiftDays(Math.round(ms / 864e5))(e) : {start:new Date(+e.start + ms), end:new Date(+e.end + ms)};
+// 함께 고른 일정이면 끄는 동안 개수 표시, 나머지는 흐리게
+function groupOf(ev, el){
+  if (!(S.multi.size > 1 && S.multi.has(keyOf(ev)))) return null;
+  el.classList.add("grp"); el.setAttribute("data-n", "+" + (S.multi.size - 1));
+  document.querySelectorAll("#stage [data-key]").forEach(x => { if (x !== el && S.multi.has(x.dataset.key)) x.style.opacity = ".35"; });
+  return multiEvs();
+}
+async function deleteGroup(evs){
+  const items = evs.filter(e => canEdit(e) && !e.pending && !e.draft);
+  if (!items.length) return;
+  const guests = S.be.caps.guests && items.some(e => e.organizerSelf && hasGuests(e));
+  const r = await choose(`${items.length}개 일정을 삭제할까요?`, items.some(e => e.recurring) ? "반복 일정은 고른 회차만 삭제해요." : null,
+    guests ? [["참석자에게 알리고 삭제", 1, "dan"], ["알리지 않고 삭제", 2]] : [["삭제", 2, "dan"]]);
+  if (!r) return;
+  const notify = r === 1;
+  if (S.panel) closePanel(true);
+  for (const e of items){ for (const x of twins(e)) localRemove(x); localRemove(e); }
+  S.multi.clear(); S.sel = null; renderAll();
+  const res = await Promise.allSettled(items.map(e => mutate(() => S.be.remove(e, {scope:"one", notify}))));
+  const gone = items.filter((e, i) => res[i].status === "fulfilled"), bad = res.find(x => x.status === "rejected");
+  if (bad){ items.filter((e, i) => res[i].status === "rejected").forEach(localAdd); renderAll(); failToast(bad.reason); }
+  if (!gone.length) return;
+  const revivable = S.be.revive && !notify;
+  offerUndo(`${gone.length}개 일정을 삭제했어요`, revivable
+    ? async () => { gone.forEach(localAdd); renderAll(); await Promise.allSettled(gone.map(e => mutate(() => S.be.revive(e)))); toast("되돌렸어요"); }
+    : (gone.every(e => !e.recurring && !hasGuests(e)) ? async () => { for (const e of gone) await doCreate(e.calId, copyFields(e), {isUndo:true}); } : null));
+}
 // 끌어 놓을 때: Alt = 복제, ⌘/Ctrl = (반복 일정) 이 일정만 바로, ⇧⌘ = 이메일 없이 바로
 function commitTimes(ev, ch, p){
   if (ev.draft){
@@ -2446,7 +2618,7 @@ function localSeries(ev, ch, p, scope){
   }
 }
 // 성공하면 바뀐 일정 객체를, 실패하면 false를 돌려준다. silent: 알림(토스트) 없이 저장(자동 저장용)
-async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, silent = false} = {}){
+async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, silent = false, quiet = false} = {}){
   const before = {}; for (const k of UNDO_KEYS) if (k in ch) before[k] = ev[k] ?? "";
   const moving = ch.calId && ch.calId !== ev.calId;
   if (moving) before.calId = ev.calId;
@@ -2468,6 +2640,8 @@ async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, 
     else if (snapshot) S.events = snapshot;
     renderAll(); failToast(err); return false;
   }
+  if (scope !== "one") S.staleFar = true;   // 반복 일정 여러 회차가 바뀜: 받아 둔 먼 기간도 다시 확인
+  if (quiet) return after;
   if (isUndo){ toast("되돌렸어요"); return after; }
   const undo = Object.keys(before).length ? () => doUpdate(after, before, {scope, notify, isUndo:true}) : null;
   if (silent){ if (undo){ S.undo.push(undo); if (S.undo.length > 30) S.undo.shift(); } return after; }
@@ -2522,6 +2696,7 @@ async function deleteEvent(ev, {scope = null, notify = null} = {}){
   S.sel = null; renderAll();
   try { await mutate(() => S.be.remove(ev, {scope, notify})); }
   catch(err){ S.events = snapshot; renderAll(); failToast(err); return; }
+  if (scope !== "one") S.staleFar = true;
   const canUndo = scope === "one" && !hasGuests(ev) && (!ev.recurring || S.be.revive);
   const undo = async () => {
     if (S.be.revive){
@@ -2691,6 +2866,19 @@ function eventMenuItems(ev){
     h("button", {style:`--c:${c}`, title:n, "aria-label":n, "aria-pressed":String((ev.colorId || "") === k), onclick:() => { m.close(); applyChange(ev, {colorId:k}, {notify:false}); }})));
   const invited = caps.rsvp && ev.selfStatus && !ev.organizerSelf;
   if (isDoneCal(ev.calId)) return doneMenuItems(ev);
+  if (S.multi.size > 1 && S.multi.has(keyOf(ev))){
+    const g = multiEvs();
+    return [
+      {el: () => h("div", {class:"note", style:"padding:4px 10px"}, `고른 일정 ${g.length}개`)},
+      caps.done ? {label:"모두 한 일로 보내기", icon:"check", run:() => { S.multi.clear(); (async () => { for (const x of g) await markDone(x); })(); }} : null,
+      {label:"하루 뒤로", run:() => moveGroup(g, shiftDays(1))},
+      {label:"하루 앞으로", run:() => moveGroup(g, shiftDays(-1))},
+      {label:"일주일 뒤로", run:() => moveGroup(g, shiftDays(7))},
+      {sep:true},
+      {label:"모두 삭제", key:"Delete", icon:"trash", danger:true, run:() => deleteGroup(g)},
+      {label:"선택 풀기", key:"Esc", run:() => { S.multi.clear(); renderStage(); }}
+    ];
+  }
   return [
     {label:"열기", key:"Enter", icon:"ext", run:() => openEdit(ev)},
     caps.done ? {label:"한 일로 보내기", icon:"check", run:() => markDone(ev)} : null,
@@ -3556,6 +3744,7 @@ document.addEventListener("keydown", e => {
     if (S.avail){ exitAvail(); return; }
     if (S.donePanel && !S.panel){ closeDonePanel(); return; }
     if (S.panel){ if (typing) e.target.blur(); closePanel(); return; }
+    if (S.multi.size){ S.multi.clear(); renderStage(); toast("선택을 풀었어요"); return; }
     if (S.sel){ S.sel = null; renderStage(); }
     if (S.clip && S.clip.cut){ S.clip = null; toast("잘라내기를 취소했어요"); }
     return;
@@ -3603,7 +3792,8 @@ document.addEventListener("keydown", e => {
     if (!e.shiftKey && c === "KeyX"){ const ev = selEv(); if (ev && !ev.draft) go(() => copyEvent(ev, true)); return; }
     if (!e.shiftKey && c === "KeyV"){ if (S.clip) go(pasteEvent); return; }
     // ⌘Delete: 확인 없이 이 일정만 삭제, ⇧⌘Delete: 이메일 없이 취소
-    if (c === "Delete" || c === "Backspace"){ const ev = selEv(); if (ev && !ev.draft) go(() => deleteEvent(ev, {scope:"one", notify: e.shiftKey ? false : null})); return; }
+    if (c === "Delete" || c === "Backspace"){ if (S.multi.size > 1) return go(() => deleteGroup(multiEvs())); const ev = selEv(); if (ev && !ev.draft) go(() => deleteEvent(ev, {scope:"one", notify: e.shiftKey ? false : null})); return; }
+    if (c === "KeyA" && !e.shiftKey){ const [a, b] = range(); const vis = allEvents().filter(x => !x.draft && canEdit(x) && x.start < dayMin(b, 0) && x.end > dayMin(a, 0)); if (vis.length){ go(() => { if (S.panel) closePanel(); S.sel = null; S.multi = new Set(vis.map(keyOf)); renderStage(); toast(`${vis.length}개 골랐어요 · 끌어서 함께 옮기기 · Delete 삭제 · Esc 해제`); }); } return; }
     return;
   }
   if (e.altKey){ if (c === "KeyT") return go(() => { S.cursor = logicalToday(); setView("ndays", S.view === "ndays" ? S.nDays : 7); }); return; }
@@ -3627,7 +3817,7 @@ document.addEventListener("keydown", e => {
     case "Period": return go(() => openPalette("", "날짜를 입력하세요 (예: 12/25, 내일, 다음주 금요일)"));
     case "Backquote": return go(toggleSide);
     case "Slash": return go(() => e.shiftKey ? openKeys() : openPalette());
-    case "Delete": case "Backspace": { const ev = selEv(); if (ev && !ev.draft) go(() => deleteEvent(ev)); return; }
+    case "Delete": case "Backspace": { if (S.multi.size > 1) return go(() => deleteGroup(multiEvs())); const ev = selEv(); if (ev && !ev.draft) go(() => deleteEvent(ev)); return; }
     case "Enter": { const ev = selEv(); if (ev && !S.panel) go(() => openEdit(ev)); return; }
   }
   const dm = /^(?:Digit|Numpad)([1-9])$/.exec(c);
@@ -3668,7 +3858,7 @@ setInterval(async () => {
     const since = lastQuick - 2000; lastQuick = Date.now();
     try {
       const ids = S.cals.map(c => c.id);
-      if (await S.be.changedSince(ids, S.fetched.a, S.fetched.b, since)) await fetchEvents();
+      if (await S.be.changedSince(ids, S.fetched.a, S.fetched.b, since)){ S.staleFar = true; await fetchEvents(); }
       else { S.lastQuick = Date.now(); renderStatus(); }
     } catch(e){} finally { quickBusy = false; }
     return;
