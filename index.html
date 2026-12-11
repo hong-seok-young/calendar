@@ -377,6 +377,12 @@ const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 let HOUR = 48; const SNAP = 15;   // HOUR: 1시간의 높이(px), 확대/축소로 바뀜
 const DOW = ["일","월","화","수","목","금","토"];
 const EVCOL = {"1":["라벤더","#7986cb"],"2":["세이지","#33b679"],"3":["포도","#8e24aa"],"4":["플라밍고","#e67c73"],"5":["바나나","#f6bf26"],"6":["귤","#f4511e"],"7":["공작","#039be5"],"8":["흑연","#616161"],"9":["블루베리","#3f51b5"],"10":["바질","#0b8043"],"11":["토마토","#d50000"]};
+// Google API는 캘린더 색을 예전 24색(옅은 색)으로 주지만, Google 캘린더 화면은 새 색으로 보여줌. 화면과 같게 바꿔 씀
+const GCAL_UI = {"#ac725e":"#795548","#d06b64":"#e67c73","#f83a22":"#d50000","#fa573c":"#f4511e","#ff7537":"#ef6c00","#ffad46":"#f09300",
+  "#42d692":"#009688","#16a765":"#0b8043","#7bd148":"#7cb342","#b3dc6c":"#c0ca33","#fbe983":"#e4c441","#fad165":"#f6bf26",
+  "#92e1c0":"#33b679","#9fe1e7":"#039be5","#9fc6e7":"#4285f4","#4986e7":"#3f51b5","#9a9cff":"#7986cb","#b99aff":"#b39ddb",
+  "#c2c2c2":"#616161","#cabdbf":"#a79b8e","#cca6ac":"#ad1457","#f691b2":"#d81b60","#cd74e6":"#8e24aa","#a47ae2":"#9e69af"};
+const uiColor = c => (c && GCAL_UI[c.toLowerCase()]) || c;
 const PALETTE = ["#3b6ff5","#0f9d76","#8e44ad","#e67c73","#e8a317","#039be5","#f4511e","#3f51b5","#616161","#d50000"];
 const STATUS = {accepted:"수락", declined:"거절", tentative:"미정", needsAction:"응답 대기"};
 const STATUS_ICON = {accepted:"✓", declined:"✕", tentative:"?", needsAction:""};
@@ -771,7 +777,7 @@ function GoogleBackend(cid){
           calCache[a.email] = list; saveCache();
         } catch(e){ if (!isAuth(e)) firstErr = firstErr || e; }
       }
-      (list || []).forEach(c => out.push(Object.assign({}, c, {id: a.email + "|" + c.gid, acct: a.email, primary: c.primary && a === accts[0]})));
+      (list || []).forEach(c => out.push(Object.assign({}, c, {id: a.email + "|" + c.gid, acct: a.email, primary: c.primary && a === accts[0], color: uiColor(c.color)})));
     }
     if (!out.length && firstErr) throw firstErr;
     return out;
@@ -869,7 +875,7 @@ function McpBackend(mcp){
     async listCalendars(){
       const p = await call("list_calendars", {pageSize:250});
       return (p.calendars || []).map((c,i) => ({id:c.id, name:c.summaryOverride || c.summary || c.id,
-        color: c.backgroundColor || (/#holiday@/.test(c.id) ? "#33b679" : PALETTE[i % PALETTE.length]),
+        color: uiColor(c.backgroundColor) || (/#holiday@/.test(c.id) ? "#33b679" : PALETTE[i % PALETTE.length]),
         role: c.accessRole || (/#holiday@|#contacts@|#weeknum@/.test(c.id) ? "reader" : "owner"),
         primary: !!c.primary || (c.id === c.summary && /@/.test(c.id)), selected: c.selected !== false}));
     },
@@ -1049,8 +1055,26 @@ async function init(){
   renderAll(); await fetchEvents();
   if (S.pendingNew){ S.pendingNew = false; quickCreate(); }
 }
+// Google 캘린더에서 바꾼 색·이름·새 캘린더를 몇 분마다 다시 가져옴
+let lastCalSync = Date.now();
+async function refreshCals(){
+  if (!S.be || !S.cals.length || S.dragging) return;
+  lastCalSync = Date.now();
+  let cals; try { cals = await S.be.listCalendars(); } catch(e){ return; }
+  if (!cals.length) return;
+  for (const c of cals) if (SET.calColors[c.id]) c.color = SET.calColors[c.id];
+  const sameSet = cals.length === S.cals.length && cals.every(c => calById(c.id));
+  const changed = !sameSet || cals.some(c => { const o = calById(c.id); return o.color !== c.color || o.name !== c.name || o.role !== c.role; });
+  if (!changed) return;
+  const known = new Set(load("cal.known", []) || []);
+  for (const c of cals) if (!known.has(c.id) && c.selected === false) S.hidden.add(c.id);
+  store("cal.known", [...new Set([...known, ...cals.map(c => c.id)])]); store("cal.hidden", [...S.hidden]);
+  S.cals = cals;
+  if (!sameSet){ S.fetched = null; await fetchEvents(); } else renderAll();
+}
 async function fetchEvents(){
   if (!S.be || !S.cals.length) return;
+  if (Date.now() - lastCalSync > 5 * 60e3) refreshCals();
   syncAuth();
   if (S.authNeeded && S.mode !== "google") return;
   const [a,b] = range(); const fa = addDays(a, -7), fb = addDays(b, 7);
@@ -1216,8 +1240,9 @@ function calMenu(c, x, y){
     {label:"모든 캘린더 보기", run:() => { S.hidden.clear(); store("cal.hidden", []); renderAll(); }},
     calWritable(c.id) ? {label:"새 일정의 기본 캘린더로", checked: defaultCalId() === c.id, run:() => { SET.defaultCal = c.id; saveSet(); renderSide(); toast(`새 일정은 '${c.name}'에 만들어요`); }} : null,
     {sep:true},
-    {el: m => h("div", {class:"note", style:"padding:2px 8px 0 28px"}, "색상")},
-    {el: sw}
+    {el: m => h("div", {class:"note", style:"padding:2px 8px 0 28px"}, "이 앱에서만 쓸 색")},
+    {el: sw},
+    SET.calColors[c.id] ? {label:"Google 캘린더 색으로 되돌리기", run:() => { delete SET.calColors[c.id]; saveSet(); refreshCals(); toast("Google 캘린더 색으로 되돌렸어요"); }} : null
   ]);
 }
 function renderSide(){
