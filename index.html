@@ -653,7 +653,7 @@ function GoogleBackend(cid){
   const enc = encodeURIComponent;
   const authErr = email => Object.assign(new Error(`${email || "Google"} 로그인이 필요해요.`), {code:"auth", acct:email});
   const be = {name:"google",
-    caps:{meet:true, guests:true, rsvp:true, recurrence:true, recurringAll:true, colors:true, search:true, move:true, multi:true, extra:true, calSync:true}};
+    caps:{meet:true, guests:true, rsvp:true, recurrence:true, recurringAll:true, following:true, colors:true, search:true, move:true, multi:true, extra:true, calSync:true}};
   Object.defineProperty(be, "account", {get: () => accts[0] ? accts[0].email : ""});
   // 로그인 유지: 클라이언트 보안 비밀번호(이 브라우저에만 저장)가 있으면 리프레시 토큰으로 계속 새 토큰을 받음
   const secret = () => load("cal.csecret", "") || "";
@@ -846,7 +846,65 @@ function GoogleBackend(cid){
     if (f.reminders) body.reminders = f.reminders;
     return call(email, "POST", `/calendars/${enc(gid)}/events`, {query:{conferenceDataVersion:1, sendUpdates: body.attendees ? "all" : "none"}, body});
   };
+  // 반복 일정 나누기: 원래 반복은 이 회차 바로 전에 끝내고(UNTIL), 이 회차부터 새 반복을 만든다 (Google 캘린더와 같은 방식)
+  // del이면 새 반복은 만들지 않고 끝내기만. 이 회차가 첫 회차면 "all"을 돌려줘서 전체에 적용하게 함
+  async function splitSeries(ev, ch, {notify, del}){
+    const {email, gid} = split(ev.calId);
+    const sendUpdates = notify ? "all" : "none";
+    const master = await call(email, "GET", `/calendars/${enc(gid)}/events/${enc(ev.recurringEventId)}`);
+    const orig = (ev.raw && (ev.raw.originalStartTime || ev.raw.start)) || {};
+    const allDay = !!orig.date;
+    const os = allDay ? parseYMD(orig.date) : new Date(orig.dateTime);
+    const ms = master.start.date ? parseYMD(master.start.date) : new Date(master.start.dateTime);
+    if (!(+os > +ms)) return "all";
+    const rules = master.recurrence || [];
+    const rr = rules.find(r => r.startsWith("RRULE:"));
+    if (!rr) return "all";
+    const parts = Object.fromEntries(rr.slice(6).split(";").map(x => x.split("=")));
+    const next = Object.assign({}, parts);
+    if (parts.COUNT){
+      // 남은 횟수 = 전체 횟수 - 이 회차 전까지 지난 횟수
+      const j = await call(email, "GET", `/calendars/${enc(gid)}/events/${enc(master.id)}/instances`, {query:{timeMax:os.toISOString(), maxResults:2500}});
+      next.COUNT = String(Math.max(1, +parts.COUNT - (j.items || []).length));
+      delete parts.COUNT;
+    }
+    parts.UNTIL = allDay ? ymd(addDays(os, -1)).replace(/-/g, "") : new Date(+os - 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+    const toRule = o => "RRULE:" + Object.entries(o).map(([k, v]) => `${k}=${v}`).join(";");
+    let created = null;
+    if (!del){
+      const s = ch.start ?? ev.start, e = ch.end ?? ev.end, ad = ch.allDay ?? ev.allDay;
+      const body = {...timeBody(ad, s, e)};
+      for (const k of ["start","end"]) for (const x of Object.keys(body[k])) if (body[k][x] == null) delete body[k][x];
+      body.summary = "title" in ch ? ch.title : master.summary;
+      const desc = "description" in ch ? ch.description : master.description; if (desc) body.description = desc;
+      const loc = "location" in ch ? ch.location : master.location; if (loc) body.location = loc;
+      const col = "colorId" in ch ? ch.colorId : master.colorId; if (col) body.colorId = col;
+      body.transparency = "transparency" in ch ? ch.transparency : (master.transparency || "opaque");
+      body.visibility = "visibility" in ch ? ch.visibility : (master.visibility || "default");
+      if ("reminders" in ch ? ch.reminders : master.reminders) body.reminders = "reminders" in ch ? ch.reminders : master.reminders;
+      const cur = master.attendees || [];
+      const atts = ch.attendees ? ch.attendees.map(em => cur.find(a => a.email && a.email.toLowerCase() === em.toLowerCase()) || {email:em}).concat(cur.filter(a => a.resource)) : cur;
+      if (atts.length) body.attendees = atts.map(a => ({email:a.email, optional:a.optional, responseStatus:a.responseStatus, resource:a.resource}));
+      if (ch.meet) body.conferenceData = meetReq();
+      else if (master.conferenceData && master.conferenceData.conferenceId) body.conferenceData = {conferenceId:master.conferenceData.conferenceId, conferenceSolution:master.conferenceData.conferenceSolution, entryPoints:master.conferenceData.entryPoints};
+      const newRule = "recurrence" in ch ? ch.recurrence : toRule(next);
+      if (newRule) body.recurrence = [newRule];
+      created = await call(email, "POST", `/calendars/${enc(gid)}/events`, {query:{conferenceDataVersion:1, sendUpdates}, body});
+    }
+    try {
+      await call(email, "PATCH", `/calendars/${enc(gid)}/events/${enc(master.id)}`, {query:{sendUpdates}, body:{recurrence: rules.map(r => r === rr ? toRule(parts) : r)}});
+    } catch(e){
+      if (created) await call(email, "DELETE", `/calendars/${enc(gid)}/events/${enc(created.id)}`, {query:{sendUpdates:"none"}}).catch(() => {});
+      throw e;
+    }
+    return created || true;
+  }
   be.update = async (ev, ch, {scope = "one", notify = false} = {}) => {
+    if (scope === "following" && ev.recurringEventId){
+      const r = await splitSeries(ev, ch, {notify});
+      if (r !== "all") return r;
+      scope = "all";
+    }
     let {email, gid} = split(ev.calId);
     const sendUpdates = notify ? "all" : "none";
     if (ch.calId && ch.calId !== ev.calId){
@@ -883,8 +941,13 @@ function GoogleBackend(cid){
     if (!Object.keys(body).length) return null;
     return call(email, "PATCH", `/calendars/${enc(gid)}/events/${enc(target)}`, {query:{conferenceDataVersion:1, sendUpdates}, body});
   };
-  be.remove = (ev, {scope = "one", notify = false} = {}) => {
+  be.remove = async (ev, {scope = "one", notify = false} = {}) => {
     const {email, gid} = split(ev.calId);
+    if (scope === "following" && ev.recurringEventId){
+      const r = await splitSeries(ev, {}, {notify, del:true});
+      if (r !== "all") return r;
+      scope = "all";
+    }
     const target = scope === "all" && ev.recurringEventId ? ev.recurringEventId : ev.id;
     return call(email, "DELETE", `/calendars/${enc(gid)}/events/${enc(target)}`, {query:{sendUpdates: notify ? "all" : "none"}});
   };
@@ -997,7 +1060,7 @@ function DemoBackend(){
   const MEET = "https://example.com/demo-meeting";
   return {
     name:"demo", account:"demo@example.com",
-    caps:{meet:true, guests:true, rsvp:true, recurrence:false, recurringAll:true, colors:true, search:true, move:true, multi:true, extra:true},
+    caps:{meet:true, guests:true, rsvp:true, recurrence:false, recurringAll:true, following:true, colors:true, search:true, move:true, multi:true, extra:true},
     listCalendars: () => wait(clone(db.cals)),
     listEvents: (id, a, b) => wait({items: db.events.filter(x => x.calId === id && rs(x) < b && re(x) > a).map(clone), role: db.cals.find(c => c.id === id)?.role}),
     create(calId, f){
@@ -1011,7 +1074,9 @@ function DemoBackend(){
       db.events.push(x); save(); return wait(clone(x));
     },
     update(ev, ch, {scope = "one"} = {}){
-      const targets = scope === "all" && ev.recurringEventId ? db.events.filter(x => x.recurringEventId === ev.recurringEventId) : db.events.filter(x => x.id === ev.id);
+      const targets = (scope === "all" || scope === "following") && ev.recurringEventId
+        ? db.events.filter(x => x.recurringEventId === ev.recurringEventId && (scope === "all" || rs(x) >= ev.start))
+        : db.events.filter(x => x.id === ev.id);
       const s = ch.start ?? ev.start, e = ch.end ?? ev.end, ad = ch.allDay ?? ev.allDay, delta = s - ev.start, dur = e - s;
       for (const x of targets){
         if ("title" in ch) x.summary = ch.title;
@@ -1037,7 +1102,8 @@ function DemoBackend(){
       save(); return wait(null);
     },
     remove(ev, {scope = "one"} = {}){
-      db.events = db.events.filter(x => scope === "all" && ev.recurringEventId ? x.recurringEventId !== ev.recurringEventId : x.id !== ev.id);
+      db.events = db.events.filter(x => (scope === "all" || scope === "following") && ev.recurringEventId
+        ? !(x.recurringEventId === ev.recurringEventId && (scope === "all" || rs(x) >= ev.start)) : x.id !== ev.id);
       save(); return wait(null);
     },
     rsvp(ev, status){ const x = db.events.find(x => x.id === ev.id); (x && x.attendees || []).forEach(a => { if (a.self) a.responseStatus = status; }); save(); return wait(null); },
@@ -1426,18 +1492,10 @@ function titleEl(){
 function viewLabel(){ return S.view === "day" ? "일" : S.view === "week" ? (SET.weekends ? "주" : "평일") : S.view === "month" ? "월" : `${S.nDays}일`; }
 function openViewMenu(btn){
   const r = btn.getBoundingClientRect();
-  openMenu(r.right - 220, r.bottom + 6, [
+  openMenu(r.right - 160, r.bottom + 6, [
     {label:"일", key:"D", checked:S.view === "day", run:() => setView("day")},
-    ...[2,3,4,5,6].map(n => ({label:`${n}일`, key:String(n), checked:S.view === "ndays" && S.nDays === n, run:() => setView("ndays", n)})),
     {label:"주", key:"W", checked:S.view === "week", run:() => setView("week")},
-    {label:"월", key:"M", checked:S.view === "month", run:() => setView("month")},
-    {sep:true},
-    {label:"주말 표시", key:`⇧${MOD}E`, checked:SET.weekends, run:toggleWeekends},
-    {label:"거절한 일정 표시", key:`⇧${MOD}D`, checked:SET.showDeclined, run:toggleDeclined},
-    {label:"주 번호 표시", checked:SET.weekNums, run:() => { SET.weekNums = !SET.weekNums; saveSet(); renderTop(); }},
-    {sep:true},
-    {label:"시간 칸 크게", key:`⇧${MOD}.`, run:() => zoomHours(1)},
-    {label:"시간 칸 작게", key:`⇧${MOD},`, run:() => zoomHours(-1)}
+    {label:"월", key:"M", checked:S.view === "month", run:() => setView("month")}
   ]);
 }
 function toggleWeekends(){ SET.weekends = !SET.weekends; saveSet(); afterNav(); toast(SET.weekends ? "주말을 보여줘요" : "주말을 숨겼어요"); }
@@ -1787,6 +1845,15 @@ function setMeta(el, s, e){
   m.textContent = el.classList.contains("sh") ? fmtT(s) : `${fmtT(s)} – ${fmtT(e)}`;
 }
 
+// 빈 칸을 두 번 눌렀는지 (더블클릭·더블탭)
+let lastTap = null;
+function isDoubleTap(e){
+  const now = Date.now(), p = lastTap;
+  lastTap = {t:now, x:e.clientX, y:e.clientY};
+  const dbl = !!p && now - p.t < 450 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 12;
+  if (dbl) lastTap = null;
+  return dbl;
+}
 function onStageDown(e){
   if (e.button !== 0 || !S.be || !S.cals.length) return;
   if (e.target.closest(".mmore,.connect,.empty,button,a,input")) return;
@@ -1799,18 +1866,20 @@ function onStageDown(e){
   const evEl = e.target.closest("[data-key]");
   if (evEl){ const ev = findEv(evEl.dataset.key); if (ev) startEvDrag(e, ev, evEl, !!e.target.closest(".rz")); return; }
   const touch = e.pointerType === "touch";
-  if (S.panel && !touch){ e.preventDefault(); closePanel(); return; }
-  if (S.sel){ S.sel = null; }
+  const inGrid = e.target.closest(".gcol, .gall .area");
+  const dbl = inGrid ? isDoubleTap(e) : false;
+  if (S.panel && !touch && !dbl){ e.preventDefault(); closePanel(); return; }
+  if (S.sel){ S.sel = null; renderStage(); }
   const gcol = e.target.closest(".gcol");
-  if (gcol) return startCreateGrid(e, gcol, touch);
+  if (gcol) return startCreateGrid(e, gcol, touch, dbl);
   const area = e.target.closest(".gall .area");
-  if (area) return startCreateAll(e, area, touch);
+  if (area) return startCreateAll(e, area, touch, dbl);
   if (e.target.closest(".mweek")) return startCreateMonth(e, touch);
 }
-function startCreateGrid(e, col, touch){
+function startCreateGrid(e, col, touch, dbl){
   const days = viewDays(), d = days[+col.dataset.i];
   const r = col.getBoundingClientRect(), m0 = Math.floor((e.clientY - r.top) / HOUR * 60 / SNAP) * SNAP;
-  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (S.panel) closePanel(); else openCreate({start:atMin(d, m0), end:atMin(d, m0 + SET.dur), allDay:false}); } }}); return; }
+  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (dbl) openCreate({start:atMin(d, m0), end:atMin(d, m0 + SET.dur), allDay:false}); else if (S.panel) closePanel(); } }}); return; }
   e.preventDefault();
   let a = m0, b = m0 + SNAP, ghost = null;
   const c = calColor(defaultCalId());
@@ -1825,22 +1894,22 @@ function startCreateGrid(e, col, touch){
     up(_, moved, cancel){
       if (ghost) ghost.remove(); if (cancel) return;
       if (moved) openCreate({start:atMin(d,a), end:atMin(d,b), allDay:false});
-      else openCreate({start:atMin(d,m0), end:atMin(d, m0 + SET.dur), allDay:false});
+      else if (dbl) openCreate({start:atMin(d,m0), end:atMin(d, m0 + SET.dur), allDay:false});
     }
   });
 }
-function startCreateAll(e, area, touch){
+function startCreateAll(e, area, touch, dbl){
   const days = viewDays(), n = days.length;
   const idx = ev => { const r = area.getBoundingClientRect(); return clamp(Math.floor((ev.clientX - r.left) / (r.width / n)), 0, n-1); };
   const i0 = idx(e); let i1 = i0, ghost = null;
-  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (S.panel) closePanel(); else openCreate({start:days[i0], end:addDays(days[i0],1), allDay:true}); } }}); return; }
+  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (dbl) openCreate({start:days[i0], end:addDays(days[i0],1), allDay:true}); else if (S.panel) closePanel(); } }}); return; }
   e.preventDefault();
   const c = calColor(defaultCalId());
   drag(e, {threshold:2,
     move(ev){ i1 = idx(ev); const a = Math.min(i0,i1), b = Math.max(i0,i1);
       if (!ghost){ ghost = h("div", {class:"bar solid draft ghost"}, "새 일정"); area.append(ghost); }
       ghost.style.cssText = `--c:${c};top:3px;height:22px;left:calc(${a/n*100}% + 3px);width:calc(${(b-a+1)/n*100}% - 6px)`; },
-    up(_, moved, cancel){ if (ghost) ghost.remove(); if (cancel) return; const a = Math.min(i0,i1), b = Math.max(i0,i1); openCreate({start:days[a], end:addDays(days[b],1), allDay:true}); }});
+    up(_, moved, cancel){ if (ghost) ghost.remove(); if (cancel) return; if (!moved && !dbl) return; const a = Math.min(i0,i1), b = Math.max(i0,i1); openCreate({start:days[a], end:addDays(days[b],1), allDay:true}); }});
 }
 function startCreateMonth(e, touch){
   const d0 = monthDateAt(e); if (!d0) return;
@@ -1941,11 +2010,16 @@ function commitTimes(ev, ch, p){
 /* ================= mutations ================= */
 // scope/notify를 미리 정하지 않았으면 물어본다 (반복 일정: 이 일정만/모두, 참석자: 알림 보낼지)
 async function applyChange(ev, ch, {scope = null, notify = null} = {}){
-  if ("recurrence" in ch && ev.recurring) scope = "all";
+  if ("recurrence" in ch && ev.recurring && !scope){
+    scope = S.be.caps.following
+      ? await choose("반복 규칙 변경", "바뀐 반복 규칙을 어디부터 적용할까요?", [["이 일정 및 이후 일정", "following", "pri"], ["모든 반복 일정", "all"]])
+      : "all";
+    if (!scope){ renderStage(); return false; }
+  }
   if (!scope){
     scope = "one";
     if (ev.recurring && S.be.caps.recurringAll && !("calId" in ch)){
-      scope = await choose("반복 일정 변경", "이 변경을 어디에 적용할까요?", [["이 일정만", "one", "pri"], ["모든 반복 일정", "all"]]);
+      scope = await choose("반복 일정 변경", "이 변경을 어디에 적용할까요?", [["이 일정만", "one", "pri"], S.be.caps.following ? ["이 일정 및 이후 일정", "following"] : null, ["모든 반복 일정", "all"]].filter(Boolean));
       if (!scope){ renderStage(); return false; }
     }
   }
@@ -1997,6 +2071,7 @@ async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, 
   if (isUndo){ toast("되돌렸어요"); return after; }
   const undo = Object.keys(before).length ? () => doUpdate(after, before, {scope, notify, isUndo:true}) : null;
   if (silent){ if (undo){ S.undo.push(undo); if (S.undo.length > 30) S.undo.shift(); } return after; }
+  if (scope === "following"){ toast("이 일정 및 이후 일정을 변경했어요"); return after; }
   offerUndo(scope === "all" ? "모든 반복 일정을 변경했어요" : moving ? `'${calById(ch.calId)?.name || ""}'(으)로 옮겼어요` : "변경했어요", undo);
   return after;
 }
@@ -2028,7 +2103,7 @@ async function deleteEvent(ev, {scope = null, notify = null} = {}){
   if (!scope){
     scope = "one";
     if (ev.recurring && S.be.caps.recurringAll){
-      scope = await choose("반복 일정 삭제", `'${tt(ev)}' 일정을 삭제해요.`, [["이 일정만", "one", "dan"], ["모든 반복 일정", "all", "dan"]]);
+      scope = await choose("반복 일정 삭제", `'${tt(ev)}' 일정을 삭제해요.`, [["이 일정만", "one", "dan"], S.be.caps.following ? ["이 일정 및 이후 일정", "following", "dan"] : null, ["모든 반복 일정", "all", "dan"]].filter(Boolean));
       if (!scope) return;
     }
   }
@@ -2042,12 +2117,12 @@ async function deleteEvent(ev, {scope = null, notify = null} = {}){
   if (S.panel && S.panel.key === keyOf(ev)) closePanel(true);
   const snapshot = new Map([...S.events].map(([k,v]) => [k, v.slice()]));
   if (scope === "one") localRemove(ev);
-  else for (const [k,v] of S.events) S.events.set(k, v.filter(x => x.recurringEventId !== ev.recurringEventId));
+  else for (const [k,v] of S.events) S.events.set(k, v.filter(x => !(x.recurringEventId === ev.recurringEventId && (scope === "all" || x.start >= ev.start))));
   S.sel = null; renderAll();
   try { await mutate(() => S.be.remove(ev, {scope, notify})); }
   catch(err){ S.events = snapshot; renderAll(); failToast(err); return; }
   const canUndo = scope === "one" && !ev.recurring && !hasGuests(ev);
-  offerUndo(scope === "all" ? "반복 일정을 모두 삭제했어요" : "삭제했어요", canUndo ? () => doCreate(ev.calId, copyFields(ev), {isUndo:true}) : null);
+  offerUndo(scope === "all" ? "반복 일정을 모두 삭제했어요" : scope === "following" ? "이 일정 및 이후 일정을 삭제했어요" : "삭제했어요", canUndo ? () => doCreate(ev.calId, copyFields(ev), {isUndo:true}) : null);
 }
 async function rsvp(ev, status){
   const prev = ev.selfStatus;
@@ -2383,7 +2458,7 @@ function buildPanel(){
       if (e.target.value === "custom"){ e.target.value = f.recurrence; openCustomRepeat(f.start, f.allDay, r => { f.recurrence = r; touch(false); buildPanel(); }); return; }
       f.recurrence = e.target.value; touch(false); }},
       opts.map(([v,l]) => h("option", {value:v, selected: v === f.recurrence || null}, l)));
-    body.push(prow("repeat", rs, !creating && ev.recurring ? h("div", {class:"note"}, "반복 규칙을 바꾸면 모든 회차에 적용돼요") : null));
+    body.push(prow("repeat", rs, !creating && ev.recurring ? h("div", {class:"note"}, "저장할 때 이 일정 이후부터 바꿀지, 전체를 바꿀지 골라요") : null));
     // 지금 반복 규칙 이름을 Google에서 가져와 보여줌
     if (!creating && ev.recurring && S.be.getEvent){
       S.be.getEvent(ev.calId, ev.recurringEventId).then(m => {
@@ -2682,7 +2757,7 @@ function openKeys(){
   const m = modal([h("h2", null, "키보드 단축키"),
     G.map(([t, K]) => [h("div", {class:"lbl2"}, t), h("div", {class:"keys"}, K.map(([k,d]) => [h("span", {class:"kbd"}, k), h("span", null, d)]))]),
     h("hr"),
-    h("div", {class:"note"}, "빈 칸을 클릭하거나 끌어서 일정 만들기 · 일정을 끌어서 옮기기 · 아래 끝을 끌어서 길이 바꾸기 · 오른쪽 클릭으로 메뉴 · 캘린더 이름 Alt+클릭으로 그 캘린더만 보기"),
+    h("div", {class:"note"}, "빈 칸을 더블클릭하거나 끌어서 일정 만들기 · 일정을 끌어서 옮기기 · 아래 끝을 끌어서 길이 바꾸기 · 오른쪽 클릭으로 메뉴 · 캘린더 이름 Alt+클릭으로 그 캘린더만 보기"),
     h("div", {class:"acts"}, h("span", {class:"sp"}), h("button", {class:"btn pri", onclick:() => m.close()}, "닫기"))], {cls:"dlg wide"});
 }
 
