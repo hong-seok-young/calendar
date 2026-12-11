@@ -2,150 +2,326 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>Google 캘린더 라이브</title>
-<meta name="claude:search" content="Google 캘린더와 연결되어 일정을 실시간으로 보여주는 월간·주간 캘린더입니다. 일정을 클릭해 수정·삭제하거나 빈 칸을 눌러 새 일정을 만들면 Google 캘린더에 바로 반영되고, 30초마다 자동으로 다시 불러옵니다. 캘린더별 색상과 표시 토글이 있는 Google Calendar 스타일의 한국어 화면입니다.">
+<title>캘린더</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Google 캘린더와 연동되는 일·주·월 캘린더. 드래그로 일정 만들기·옮기기·길이 조절, 명령 팔레트(Ctrl/⌘+K), 키보드 단축키, 보조 시간대, 빈 시간 복사를 지원합니다.">
 <style>
 :root{
-  --bg:#f4f5f8; --surface:#fff; --text:#1f2430; --muted:#6b7280; --line:#e4e7ec; --soft:#f1f3f6;
-  --accent:#2563eb; --accent-text:#fff; --danger:#d93025; --shadow:0 8px 30px rgba(15,23,42,.18);
+  color-scheme:light;
+  --bg:#ffffff;--side:#f8f8f7;--surface:#ffffff;--raised:#ffffff;
+  --text:#1f2328;--text2:#4b5059;--muted:#8b9098;--line:#e7e8eb;--line2:#f1f2f4;
+  --hover:rgba(31,35,40,.055);--hover2:rgba(31,35,40,.1);
+  --accent:#3b6ff5;--accent-weak:rgba(59,111,245,.12);--red:#e5484d;--ok:#22a06b;--warn:#e8a317;
+  --shadow:0 12px 40px rgba(15,18,25,.16),0 0 0 1px rgba(15,18,25,.06);
+  --hour:48px;
 }
 @media (prefers-color-scheme:dark){
-  :root{ --bg:#0f1217; --surface:#171b22; --text:#e8eaed; --muted:#9aa3b2; --line:#2a303a; --soft:#1f242d;
-    --accent:#6ea0ff; --accent-text:#0b1220; --danger:#f28b82; --shadow:0 8px 30px rgba(0,0,0,.6);}
+  :root:not([data-theme=light]){color-scheme:dark;
+    --bg:#17181b;--side:#1c1d21;--surface:#1f2024;--raised:#26282d;
+    --text:#e6e7ea;--text2:#b3b7bf;--muted:#7d828b;--line:#2c2e34;--line2:#232529;
+    --hover:rgba(255,255,255,.06);--hover2:rgba(255,255,255,.11);
+    --accent:#6f95ff;--accent-weak:rgba(111,149,255,.18);
+    --shadow:0 12px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07);}
 }
+:root[data-theme=dark]{color-scheme:dark;
+  --bg:#17181b;--side:#1c1d21;--surface:#1f2024;--raised:#26282d;
+  --text:#e6e7ea;--text2:#b3b7bf;--muted:#7d828b;--line:#2c2e34;--line2:#232529;
+  --hover:rgba(255,255,255,.06);--hover2:rgba(255,255,255,.11);
+  --accent:#6f95ff;--accent-weak:rgba(111,149,255,.18);
+  --shadow:0 12px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07);}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif}
+body{background:var(--bg);color:var(--text);font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer}
-#app{height:100vh;display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px;padding:14px}
-aside{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;overflow:auto;display:flex;flex-direction:column;gap:18px}
-main{min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px}
-.btn{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:7px 12px;line-height:1.2}
-.btn:hover{background:var(--soft)}
-.btn.primary{background:var(--accent);color:var(--accent-text);border-color:transparent;font-weight:600}
-.btn.primary:hover{filter:brightness(1.08)}
-.btn.danger{color:var(--danger)}
-.btn:disabled{opacity:.55;cursor:default}
-.brand{font-weight:700;font-size:15px;letter-spacing:-.01em}
-.brand small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
-.sec-title{font-size:12px;color:var(--muted);margin:0 0 8px;font-weight:600}
-.calrow{display:flex;align-items:center;gap:9px;padding:5px 2px;border-radius:7px;cursor:pointer;user-select:none}
-.calrow:hover{background:var(--soft)}
-.calrow input{position:absolute;opacity:0;pointer-events:none}
-.box{width:16px;height:16px;border-radius:5px;border:2px solid var(--c);flex:none;display:grid;place-items:center}
-.calrow input:checked + .box{background:var(--c)}
-.calrow input:checked + .box::after{content:"";width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
-.calrow input:focus-visible + .box{outline:2px solid var(--accent);outline-offset:2px}
-.calname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.bar h1{font-size:19px;margin:0 6px;font-weight:700;letter-spacing:-.01em}
-.spacer{flex:1}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--surface)}
-.seg button{border:0;background:transparent;padding:7px 14px}
-.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-text);font-weight:600}
-.sync{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px}
-.dot{width:8px;height:8px;border-radius:50%;background:#16a34a;box-shadow:0 0 0 0 rgba(22,163,74,.5);animation:pulse 2s infinite}
-.dot.busy{background:#f59e0b;animation:none}
-.dot.off{background:var(--muted);animation:none}
-@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
-@media (prefers-reduced-motion:reduce){.dot{animation:none}}
-.banner{border:1px solid var(--line);border-left:4px solid #f59e0b;background:var(--surface);border-radius:10px;padding:10px 14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.banner b{font-weight:600}
-.stage{flex:1;min-height:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
-.empty{margin:auto;color:var(--muted);padding:40px;text-align:center}
+button{cursor:pointer;background:none;border:0;padding:0}
+a{color:inherit}
+.i{display:inline-grid;place-items:center;flex:none}
+.sp{flex:1}
+.note{color:var(--muted);font-size:12.5px}
+.err{color:var(--red);font-size:12.5px}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+#app{height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr) auto}
+#app.noside{grid-template-columns:0 minmax(0,1fr) auto}
+#app.noside .side{display:none}
+#app.bare{grid-template-columns:minmax(0,1fr)}
+#app.bare .side,#app.bare .top,#app.bare #panel{display:none}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+
+/* buttons */
+.ib{width:28px;height:28px;border-radius:6px;display:inline-grid;place-items:center;color:var(--text2);flex:none;text-decoration:none}
+.ib:hover{background:var(--hover)}
+.ib.sm{width:22px;height:22px}
+.btn{height:30px;padding:0 11px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;text-decoration:none;font-size:13px}
+.btn:hover{background:var(--hover)}
+.btn.sm{height:26px;padding:0 9px;font-size:12.5px}
+.btn.big{height:40px;font-size:14px;width:100%}
+.btn.pri{background:var(--accent);border-color:transparent;color:#fff;font-weight:600}
+.btn.pri:hover{filter:brightness(1.07)}
+.btn.dan{color:var(--red)}
+.btn:disabled{opacity:.45;cursor:default;filter:none}
+.btn[aria-pressed=true]{background:var(--accent-weak);border-color:var(--accent);color:var(--accent)}
+.kbd{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;line-height:17px;font-family:inherit;white-space:nowrap}
+.btn.pri .kbd{color:rgba(255,255,255,.85);border-color:rgba(255,255,255,.35)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* sidebar */
+.side{background:var(--side);border-right:1px solid var(--line);overflow:auto;display:flex;flex-direction:column;gap:16px;padding:12px 10px;min-width:0}
+.acct{display:flex;align-items:center;gap:8px;padding:2px 2px 2px 6px;min-width:0}
+.avatar{width:24px;height:24px;border-radius:7px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
+.acct .em{font-size:12.5px;font-weight:600}
+.badge{font-size:10.5px;border-radius:4px;padding:0 5px;background:var(--hover2);color:var(--text2);flex:none}
+.side .new{justify-content:space-between;width:100%;height:32px}
+.mini .mh{display:flex;align-items:center;justify-content:space-between;padding:0 2px 4px 6px;font-weight:600;font-size:12.5px}
+.mini table{width:100%;border-collapse:collapse;table-layout:fixed}
+.mini th{font-size:10.5px;color:var(--muted);font-weight:500;padding:2px 0}
+.mini td{text-align:center;padding:1px 0}
+.mini td button{width:26px;height:26px;border-radius:13px;font-size:11.5px;color:var(--text);font-variant-numeric:tabular-nums}
+.mini td.out button{color:var(--muted)}
+.mini td.inr{background:var(--hover)}
+.mini td.inr.first{border-radius:13px 0 0 13px}.mini td.inr.last{border-radius:0 13px 13px 0}
+.mini td button:hover{background:var(--hover2)}
+.mini td.today button{background:var(--red);color:#fff;font-weight:700}
+.next{border:1px solid var(--line);border-radius:10px;padding:10px 11px;background:var(--surface);display:flex;flex-direction:column;gap:3px}
+.next .lb{font-size:11px;color:var(--muted);font-weight:600}
+.next .tt{font-weight:600;display:flex;gap:7px;align-items:center;text-align:left;min-width:0}
+.next .tt:hover{text-decoration:underline}
+.next .tm{font-size:12px;color:var(--text2)}
+.next .btn{margin-top:5px;align-self:flex-start}
+.cdot{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
+.cals .hd{font-size:11.5px;color:var(--muted);font-weight:600;padding:0 6px 4px}
+.calrow{display:flex;align-items:center;gap:9px;padding:5px 6px;border-radius:6px;cursor:pointer;user-select:none;min-width:0}
+.calrow:hover{background:var(--hover)}
+.cb{width:14px;height:14px;border-radius:4px;border:2px solid var(--c);display:grid;place-items:center;flex:none}
+.calrow.on .cb{background:var(--c)}
+.calrow.on .cb::after{content:"";width:3px;height:7px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-.5px,-1px)}
+.calrow .nm{flex:1;font-size:13px}
+.calrow .ro{font-size:10.5px;color:var(--muted);flex:none}
+.side-foot{margin-top:auto;display:flex;flex-direction:column;gap:1px}
+.sbtn{display:flex;align-items:center;gap:9px;padding:6px;border-radius:6px;color:var(--text2);font-size:12.5px;width:100%;text-align:left}
+.sbtn:hover{background:var(--hover)}
+.sbtn .kbd{margin-left:auto}
+
+/* top bar */
+.top{display:flex;align-items:center;gap:4px;padding:10px 14px;border-bottom:1px solid var(--line);min-height:54px;flex:none}
+.top h1{font-size:18px;font-weight:700;margin:0 6px 0 8px;white-space:nowrap;letter-spacing:-.01em}
+.top .wk{color:var(--muted);font-size:12.5px;white-space:nowrap}
+.top .btn{margin-right:2px}
+.seg{display:inline-flex;background:var(--hover);border-radius:8px;padding:2px;gap:2px;margin-left:6px}
+.seg button{height:26px;padding:0 11px;border-radius:6px;color:var(--text2);font-size:12.5px}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.search{color:var(--muted);min-width:170px;justify-content:space-between}
+.sync{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;margin-right:8px;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.dot.busy{background:var(--warn)}.dot.off{background:var(--muted)}.dot.err{background:var(--red)}
+#banner:empty{display:none}
+.banner{margin:8px 14px 0;padding:8px 12px;border-radius:8px;background:color-mix(in srgb,var(--warn) 15%,var(--bg));display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+
+/* stage */
+#stage{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.empty{margin:auto;color:var(--muted);padding:40px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
+
+/* time grid */
+.ghead,.gall{display:grid;flex:none;padding-right:var(--sb,0px)}
+.ghead{border-bottom:1px solid var(--line)}
+.ghead .tz{font-size:10px;color:var(--muted);display:flex;align-items:flex-end;justify-content:flex-end;gap:10px;padding:0 8px 6px}
+.ghead .d{padding:7px 0 6px;text-align:center;cursor:pointer;border-radius:8px;margin:2px}
+.ghead .d:hover{background:var(--hover)}
+.ghead .d .w{font-size:11.5px;color:var(--muted)}
+.ghead .d .n{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 5px;border-radius:14px;font-size:17px;font-weight:600;margin-top:1px;font-variant-numeric:tabular-nums}
+.ghead .d.today .n{background:var(--red);color:#fff}
+.ghead .d.today .w{color:var(--red);font-weight:600}
+.gall{border-bottom:1px solid var(--line)}
+.gall .lbl{font-size:10.5px;color:var(--muted);text-align:right;padding:7px 8px 0 0}
+.gall .area{grid-column:2 / -1;position:relative;min-height:30px;cursor:default}
+.gbody{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:grid;position:relative}
+.gut{position:relative;height:calc(24 * var(--hour))}
+.gut .hl{position:absolute;right:8px;font-size:10.5px;color:var(--muted);transform:translateY(-50%);white-space:nowrap;display:flex;gap:10px;font-variant-numeric:tabular-nums}
+.gut .hl.hide{visibility:hidden}
+.gut .t2{opacity:.75}
+.gut .nowl{position:absolute;right:4px;font-size:10.5px;color:#fff;background:var(--red);border-radius:4px;padding:0 4px;transform:translateY(-50%);z-index:3;line-height:16px;font-variant-numeric:tabular-nums}
+.gcol{position:relative;height:calc(24 * var(--hour));border-left:1px solid var(--line);background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% var(--hour)}
+.gcol.wkend{background-color:color-mix(in srgb,var(--hover) 55%,transparent)}
+.now{position:absolute;left:-1px;right:0;height:2px;background:var(--red);z-index:4;pointer-events:none}
+.now::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--red)}
+
+/* events */
+.ev{--c:#3b6ff5;position:absolute;border-radius:5px;background:color-mix(in srgb,var(--c) 17%,var(--bg));border-left:3px solid var(--c);padding:2px 5px 2px 6px;overflow:hidden;font-size:12px;line-height:1.3;color:var(--text);cursor:pointer;user-select:none;touch-action:none;box-shadow:0 0 0 1px var(--bg)}
+.ev:hover{background:color-mix(in srgb,var(--c) 26%,var(--bg))}
+.ev .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;word-break:break-all}
+.ev .m{color:var(--text2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.sh{padding-top:0;padding-bottom:0;display:flex;align-items:center}
+.ev.sh .t{white-space:nowrap}
+.ev.sh .m{display:inline;margin-left:4px;font-weight:400}
+.ev .rz{position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize}
+.past{opacity:.55}
+.ev.sel,.bar.sel{background:var(--c);color:var(--tc);box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:5;opacity:1}
+.ev.sel .m{color:inherit;opacity:.85}
+.needs{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--c) 15%,var(--bg)) 0 6px,var(--bg) 6px 12px) !important;outline:1px dashed var(--c);outline-offset:-1px}
+.tent{outline:1px dashed var(--c);outline-offset:-1px}
+.declined{opacity:.45}.declined .t,.declined .tt{text-decoration:line-through}
+.draft{background:color-mix(in srgb,var(--c) 30%,var(--bg)) !important;box-shadow:0 0 0 2px var(--c),0 6px 18px rgba(0,0,0,.15);z-index:6;opacity:1}
+.ghost{pointer-events:none;font-size:11.5px;font-weight:600;padding:2px 6px}
+.ev.drag{z-index:10;box-shadow:0 10px 24px rgba(0,0,0,.25);opacity:.95}
+body.dragging,body.dragging *{cursor:grabbing !important;user-select:none}
+
+/* bars (all-day row + month) */
+.bar{--c:#3b6ff5;position:absolute;height:20px;display:flex;align-items:center;gap:5px;padding:0 6px;font-size:12px;border-radius:5px;white-space:nowrap;overflow:hidden;cursor:pointer;user-select:none;touch-action:none;color:var(--text)}
+.bar.solid{background:color-mix(in srgb,var(--c) 24%,var(--bg));font-weight:550}
+.bar.solid:hover{background:color-mix(in srgb,var(--c) 34%,var(--bg))}
+.bar.cl{border-top-left-radius:0;border-bottom-left-radius:0}.bar.cr{border-top-right-radius:0;border-bottom-right-radius:0}
+.bar.dt:hover{background:var(--hover)}
+.bar .d{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+.bar .tm{color:var(--muted);font-size:11px;flex:none;font-variant-numeric:tabular-nums}
+.bar.sel .tm{color:inherit}
+.bar .tt{overflow:hidden;text-overflow:ellipsis}
+.bar.drag{opacity:.35}
+.gall .bar{height:22px}
 
 /* month */
-.mhead{display:grid;grid-template-columns:repeat(7,1fr);border-bottom:1px solid var(--line)}
-.mhead div{padding:8px 10px;font-size:12px;color:var(--muted);font-weight:600}
-.mgrid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(6,minmax(0,1fr))}
-.cell{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 5px;min-width:0;min-height:0;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;gap:2px}
-.cell:nth-child(7n){border-right:0}
-.cell:hover{background:var(--soft)}
-.cell.out .dn{color:var(--muted);opacity:.65}
-.dn{font-size:12.5px;width:24px;height:24px;display:grid;place-items:center;border-radius:50%;flex:none}
-.cell.today .dn{background:var(--accent);color:var(--accent-text);font-weight:700}
-.sun .dn{color:#d93025}.cell.today .dn{color:var(--accent-text)}
-.chip{--c:#2563eb;display:flex;gap:5px;align-items:center;width:100%;text-align:left;border:0;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--text);border-radius:5px;padding:1px 5px;font-size:12px;line-height:18px;overflow:hidden;white-space:nowrap;flex:none}
-.chip:hover{background:color-mix(in srgb,var(--c) 28%,transparent)}
-.chip.solid{background:var(--c);color:var(--t,#fff)}
-.chip.solid:hover{filter:brightness(1.1)}
-.chip .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
-.chip .tm{color:var(--muted);font-size:11px;flex:none}
-.more{border:0;background:none;color:var(--muted);font-size:12px;text-align:left;padding:0 4px}
-.more:hover{color:var(--text);text-decoration:underline}
+.mhead{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:1px solid var(--line);flex:none}
+.mhead div{padding:6px 10px;font-size:11.5px;color:var(--muted);text-align:right}
+.mgrid{flex:1;min-height:0;display:grid}
+.mweek{position:relative;border-bottom:1px solid var(--line);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));min-height:0;overflow:hidden}
+.mweek:last-child{border-bottom:0}
+.mcell{border-left:1px solid var(--line);padding:3px 6px;text-align:right;cursor:default}
+.mcell:first-child{border-left:0}
+.mcell.wkend{background:color-mix(in srgb,var(--hover) 55%,transparent)}
+.mcell .n{white-space:nowrap;display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:11px;font-size:12px;padding:0 5px;font-variant-numeric:tabular-nums}
+.mcell.out .n{color:var(--muted)}
+.mcell.today .n{background:var(--red);color:#fff;font-weight:700}
+.mcell.rng{background:var(--accent-weak)}
+.mmore{position:absolute;height:18px;font-size:11.5px;color:var(--text2);padding:0 6px;border-radius:4px;text-align:left;font-weight:600}
+.mmore:hover{background:var(--hover)}
 
-/* week */
-.whead{display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));border-bottom:1px solid var(--line);flex:none;padding-right:var(--sb,0px)}
-.whead .h{padding:8px 6px;text-align:center;border-left:1px solid var(--line)}
-.whead .h .wd{font-size:12px;color:var(--muted)}
-.whead .h .n{font-size:20px;display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%}
-.whead .h.today .n{background:var(--accent);color:var(--accent-text);font-weight:700}
-.wallday{display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));border-bottom:1px solid var(--line);flex:none;padding-right:var(--sb,0px)}
-.wallday .g{font-size:11px;color:var(--muted);padding:6px 4px;text-align:right}
-.wallday .c{border-left:1px solid var(--line);padding:3px;display:flex;flex-direction:column;gap:2px;min-height:30px}
-.wbody{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr));position:relative}
-.gut{position:relative}
-.gut span{position:absolute;right:6px;font-size:11px;color:var(--muted);transform:translateY(-50%)}
-.col{position:relative;border-left:1px solid var(--line);cursor:pointer;background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% var(--hh)}
-.col.today{background-color:color-mix(in srgb,var(--accent) 5%,transparent)}
-.ev{--c:#2563eb;position:absolute;border-radius:6px;border:0;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 22%,var(--surface));color:var(--text);text-align:left;padding:2px 5px;font-size:12px;overflow:hidden;line-height:1.3}
-.ev:hover{background:color-mix(in srgb,var(--c) 34%,var(--surface));z-index:3}
-.ev .tm{display:block;color:var(--muted);font-size:11px}
-.now{position:absolute;left:0;right:0;height:2px;background:#ea4335;z-index:2;pointer-events:none}
-.now::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:#ea4335}
+/* panel */
+#panel{width:0;overflow:hidden;border-left:0 solid var(--line);background:var(--surface);transition:width .16s ease}
+#panel.open{width:360px;border-left-width:1px}
+.pin{width:360px;height:100%;display:flex;flex-direction:column}
+.ph{display:flex;align-items:center;gap:6px;padding:10px 10px 10px 16px;border-bottom:1px solid var(--line);min-height:50px}
+.pcal{font-size:12.5px;color:var(--text2);font-weight:600}
+.pbody{flex:1;overflow:auto;padding:14px 16px 20px;display:flex;flex-direction:column;gap:12px}
+.ptitle{font-size:20px;font-weight:700;border:0;background:transparent;width:100%;outline:none;padding:2px 0;letter-spacing:-.01em}
+.ptitle::placeholder{color:var(--muted)}
+.ronote{font-size:12px;color:var(--text2);background:var(--hover);border-radius:6px;padding:6px 9px}
+.prow{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;align-items:start}
+.prow .ic{color:var(--muted);padding-top:6px}
+.pc{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ptext{padding:5px 0;font-size:13px}
+.inp{border:1px solid transparent;background:transparent;border-radius:6px;padding:5px 7px;width:100%;min-width:0;font-size:13px}
+.inp:hover:not(:disabled){background:var(--hover)}
+.inp:focus{outline:none;border-color:var(--accent);background:var(--surface)}
+.inp.bd{border-color:var(--line);background:var(--surface)}
+textarea.inp{resize:none;min-height:60px;line-height:1.5}
+select.inp{cursor:pointer}
+.times{display:flex;flex-direction:column;gap:2px}
+.tl{display:flex;gap:2px}
+.tl input[type=date]{flex:1.3}.tl input[type=time]{flex:1}
+.tops{display:flex;align-items:center;gap:10px;padding-left:6px}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer}
+.sw{display:flex;gap:7px;flex-wrap:wrap;padding:5px 2px}
+.sw button{width:18px;height:18px;border-radius:50%;background:var(--c)}
+.sw button[aria-pressed=true]{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--c)}
+.meet{display:flex;gap:6px;align-items:center;min-width:0}
+.guest{display:flex;align-items:center;gap:9px;padding:2px 0;font-size:12.5px;min-width:0}
+.gav{width:24px;height:24px;border-radius:50%;background:var(--hover2);display:grid;place-items:center;font-size:11px;font-weight:700;position:relative;flex:none}
+.gst{position:absolute;right:-3px;bottom:-3px;width:13px;height:13px;border-radius:50%;font-size:8px;display:grid;place-items:center;color:#fff;border:2px solid var(--surface);background:var(--muted)}
+.gst.accepted{background:var(--ok)}.gst.declined{background:var(--red)}.gst.tentative{background:var(--warn)}
+.gnm{flex:1}
+.rsvp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pfoot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);align-items:center}
+.pfoot .err{flex:1}
+.link{text-decoration:none}.link:hover{text-decoration:underline}
 
-/* modal */
-.overlay{position:fixed;inset:0;background:rgba(10,14,22,.5);display:grid;place-items:center;padding:16px;z-index:50}
-.dlg{width:min(520px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--surface);border-radius:16px;box-shadow:var(--shadow);padding:20px;display:flex;flex-direction:column;gap:14px}
-.dlg h2{margin:0;font-size:17px}
-.field{display:flex;flex-direction:column;gap:5px}
-.field > label,.lbl{font-size:12px;color:var(--muted);font-weight:600}
-.field input[type=text],.field input[type=date],.field input[type=time],.field select,.field textarea{border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 10px;width:100%;min-width:0}
-.field input:focus,.field select:focus,.field textarea:focus{outline:2px solid var(--accent);outline-offset:-1px}
-.field textarea{min-height:70px;resize:vertical}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.check{display:flex;gap:8px;align-items:center}
-.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.err{color:var(--danger);font-size:13px}
-.note{color:var(--muted);font-size:12.5px}
-.note a{color:var(--accent)}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60}
-#toast.on{opacity:1}
+/* overlays */
+.ov{position:fixed;inset:0;background:rgba(10,12,16,.34);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}
+.ov.clear{background:transparent;display:block;padding:0}
+.dlg{background:var(--raised);border-radius:12px;box-shadow:var(--shadow);width:min(440px,100%);max-height:76vh;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px}
+.dlg h2{margin:0;font-size:16px}
+.acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pal{width:min(620px,100%);padding:0;gap:0;overflow:hidden}
+.pal > input{border:0;border-bottom:1px solid var(--line);background:transparent;padding:15px 18px;font-size:15px;outline:none;width:100%}
+.pal .list{overflow:auto;max-height:52vh;padding:6px}
+.pal .grp{font-size:11px;color:var(--muted);padding:9px 10px 4px;font-weight:600}
+.pal .it{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:7px;width:100%;text-align:left;min-width:0}
+.pal .it.on{background:var(--hover2)}
+.pal .it .sub{color:var(--muted);font-size:12px;margin-left:auto;white-space:nowrap;padding-left:10px}
+.pal .it .ic{color:var(--muted)}
+.pal .foot{border-top:1px solid var(--line);padding:7px 14px;font-size:11.5px;color:var(--muted)}
+.pal .none{padding:18px;color:var(--muted);text-align:center}
+.pop{position:fixed;width:240px;background:var(--raised);border-radius:10px;box-shadow:var(--shadow);padding:8px;display:flex;flex-direction:column;gap:1px;max-height:60vh;overflow:auto}
+.pop .ph2{font-size:12px;font-weight:700;padding:2px 6px 6px}
+.pop .bar{position:static;height:24px;width:100%}
+.setgrid{display:grid;grid-template-columns:1fr minmax(0,190px);gap:12px 16px;align-items:center}
+.setgrid select,.setgrid input{width:100%}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:13px;align-items:center}
+.keys .kbd{justify-self:start}
+hr{border:0;border-top:1px solid var(--line);margin:2px 0;width:100%}
 
-@media (max-width:760px){
-  #app{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);height:auto;min-height:100vh;padding:10px;gap:10px}
-  aside{flex-direction:row;flex-wrap:wrap;align-items:center;padding:10px 12px;gap:8px 16px;overflow:visible}
-  aside .cals{display:flex;flex-wrap:wrap;gap:2px 14px}
-  aside .brand small,aside .sec-title{display:none}
-  main{min-height:70vh}
-  .whead,.wallday,.wbody{grid-template-columns:36px repeat(7,minmax(0,1fr))}
-  .chip .tm{display:none}
-  .row2{grid-template-columns:1fr}
+/* connect */
+.connect{margin:auto;width:min(470px,92%);display:flex;flex-direction:column;gap:12px;padding:30px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:0 8px 30px rgba(0,0,0,.05)}
+.connect h2{margin:0;font-size:20px}
+.connect .logo{width:44px;height:44px;border-radius:12px;background:var(--accent);color:#fff;display:grid;place-items:center}
+.connect label{font-size:12px;font-weight:600;color:var(--text2)}
+.connect details{font-size:12.5px;color:var(--text2)}
+.connect summary{cursor:pointer;color:var(--accent)}
+.connect ol{padding-left:18px;margin:8px 0 0;display:flex;flex-direction:column;gap:4px}
+.connect code{background:var(--hover);border-radius:4px;padding:1px 5px;font-size:12px;word-break:break-all}
+.warn{background:color-mix(in srgb,var(--warn) 15%,var(--bg));border-radius:8px;padding:8px 11px;font-size:12.5px}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
+
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(10px);background:#1f2328;color:#fff;padding:8px 10px 8px 15px;border-radius:9px;display:flex;gap:12px;align-items:center;font-size:13px;opacity:0;pointer-events:none;transition:.18s;z-index:70;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:92vw}
+#toast.on{opacity:1;transform:translateX(-50%);pointer-events:auto}
+#toast button{color:#9dbcff;font-weight:600;padding:3px 7px;border-radius:5px}
+#toast button:hover{background:rgba(255,255,255,.1)}
+
+@media (max-width:900px){
+  #app,#app.noside{grid-template-columns:minmax(0,1fr)}
+  .side{position:fixed;left:0;top:0;bottom:0;width:264px;z-index:30;box-shadow:var(--shadow)}
+  #panel.open{position:fixed;right:0;top:0;bottom:0;width:min(360px,100%);z-index:35;box-shadow:var(--shadow)}
+  .pin{width:min(360px,100vw)}
+  .search .lbl,.sync .tx,.top .wk{display:none}
+  .search{min-width:0}
+  .top{gap:2px;padding:8px}
+  .top h1{font-size:16px;margin:0 4px}
 }
+@media (prefers-reduced-motion:reduce){#panel,#toast{transition:none}}
 </style>
 </head>
 <body>
-<div id="app">
-  <aside id="side"></aside>
+<div id="app" class="bare">
+  <aside class="side" id="side" aria-label="사이드바"></aside>
   <main>
-    <header class="bar" id="bar"></header>
+    <header class="top" id="top"></header>
     <div id="banner"></div>
-    <section class="stage" id="stage"></section>
+    <section id="stage"></section>
   </main>
+  <aside id="panel" aria-label="일정 상세"></aside>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 "use strict";
-const SERVER = "Google Calendar";
-const HOUR = 48;
+/* ================= 설정 ================= */
+// Google Cloud에서 만든 OAuth 클라이언트 ID(….apps.googleusercontent.com)를 여기에 넣으면
+// 연결 화면에서 따로 입력하지 않아도 됩니다. 클라이언트 ID는 공개돼도 되는 값입니다.
+const DEFAULT_CLIENT_ID = "";
+const SCOPES = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events";
+const API = "https://www.googleapis.com/calendar/v3";
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const HOUR = 48, SNAP = 15;
 const DOW = ["일","월","화","수","목","금","토"];
-const PALETTE = ["#2563eb","#0b8043","#8e24aa","#e67c73","#f6bf26","#039be5","#f4511e","#3f51b5","#616161","#d50000"];
-const GCOLORS = {1:"#7986cb",2:"#33b679",3:"#8e24aa",4:"#e67c73",5:"#f6bf26",6:"#f4511e",7:"#039be5",8:"#616161",9:"#3f51b5",10:"#0b8043",11:"#d50000"};
+const EVCOL = {"1":["라벤더","#7986cb"],"2":["세이지","#33b679"],"3":["포도","#8e24aa"],"4":["플라밍고","#e67c73"],"5":["바나나","#f6bf26"],"6":["귤","#f4511e"],"7":["공작","#039be5"],"8":["흑연","#616161"],"9":["블루베리","#3f51b5"],"10":["바질","#0b8043"],"11":["토마토","#d50000"]};
+const PALETTE = ["#3b6ff5","#0f9d76","#8e44ad","#e67c73","#e8a317","#039be5","#f4511e","#3f51b5","#616161","#d50000"];
+const STATUS = {accepted:"수락", declined:"거절", tentative:"미정", needsAction:"응답 대기"};
+const STATUS_ICON = {accepted:"✓", declined:"✕", tentative:"?", needsAction:""};
+const UNDO_KEYS = ["title","start","end","allDay","location","description","colorId"];
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MOD = isMac ? "⌘" : "Ctrl";
 
-/* ---------- helpers ---------- */
+/* ================= helpers ================= */
+const $ = s => document.querySelector(s);
 function h(tag, attrs, ...kids){
   const e = document.createElement(tag);
   for (const [k,v] of Object.entries(attrs || {})){
@@ -156,533 +332,1686 @@ function h(tag, attrs, ...kids){
     else if (v === true) e.setAttribute(k, "");
     else e.setAttribute(k, v);
   }
-  for (const c of kids.flat()){
+  for (const c of kids.flat(Infinity)){
     if (c == null || c === false) continue;
     e.append(c.nodeType ? c : document.createTextNode(String(c)));
   }
   return e;
 }
+const ICONS = {
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  left:'<path d="m15 18-6-6 6-6"/>', right:'<path d="m9 18 6-6-6-6"/>',
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>', collapse:'<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>',
+  gear:'<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  kbd:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>', plus:'<path d="M12 5v14M5 12h14"/>',
+  trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
+  video:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
+  pin:'<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  text:'<path d="M4 6h16M4 12h16M4 18h10"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.8 4.5 4.5"/>',
+  clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  cal:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  repeat:'<path d="m17 2 3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/>',
+  copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  refresh:'<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+  drop:'<path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z"/>',
+  bolt:'<path d="M13 3 5 13h6l-1 8 8-10h-6z"/>', check:'<path d="m5 12 4.5 4.5L19 7"/>',
+  out:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'
+};
+function icon(n, size = 16){
+  const s = document.createElement("span"); s.className = "i";
+  s.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ""}</svg>`;
+  return s;
+}
 const pad = n => String(n).padStart(2,"0");
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const localISO = d => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
+const localISO = d => `${ymd(d)}T${hm(d)}:00`;
 const addDays = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+const addMin = (d,m) => new Date(+d + m*6e4);
 const sod = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const parseYMD = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y,m-1,d); };
-const sameDay = (a,b) => ymd(a) === ymd(b);
-function textOn(hex){
-  const n = parseInt(hex.slice(1),16), r = n>>16, g = (n>>8)&255, b = n&255;
-  return (0.299*r + 0.587*g + 0.114*b) > 165 ? "#1f2430" : "#fff";
+const atMin = (d,m) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m);
+const parseYMD = s => { const [y,m,dd] = s.split("-").map(Number); return new Date(y, m-1, dd); };
+const sameDay = (a,b) => a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
+const dayDiff = (a,b) => Math.round((sod(a) - sod(b)) / 864e5);
+const isWeekend = d => d.getDay() === 0 || d.getDay() === 6;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const snap = m => Math.round(m / SNAP) * SNAP;
+const ampm = H => H < 12 ? "오전" : "오후";
+const fmtT = d => `${ampm(d.getHours())} ${d.getHours()%12||12}:${pad(d.getMinutes())}`;
+const fmtTs = d => `${ampm(d.getHours())} ${d.getHours()%12||12}${d.getMinutes() ? ":"+pad(d.getMinutes()) : "시"}`;
+const fmtD = d => `${d.getMonth()+1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`;
+const tt = e => e.title || "(제목 없음)";
+function lastDayOf(e){ return e.allDay ? addDays(e.end, -1) : sod(addMin(e.end, -1)); }
+function fmtRange(e){
+  if (e.allDay){
+    const ld = addDays(e.end, -1);
+    return sameDay(e.start, ld) ? `${fmtD(e.start)} · 종일` : `${fmtD(e.start)} – ${fmtD(ld)}`;
+  }
+  return sameDay(e.start, e.end) || (+e.end === +addDays(sod(e.start),1))
+    ? `${fmtD(e.start)} ${fmtT(e.start)} – ${fmtT(e.end)}`
+    : `${fmtD(e.start)} ${fmtT(e.start)} – ${fmtD(e.end)} ${fmtT(e.end)}`;
+}
+function durText(f){
+  if (f.allDay){ const n = dayDiff(f.end, f.start); return n > 1 ? `${n}일` : ""; }
+  const m = Math.round((f.end - f.start) / 6e4); if (m <= 0) return "";
+  const H = Math.floor(m/60), M = m % 60;
+  return [H ? `${H}시간` : "", M ? `${M}분` : ""].filter(Boolean).join(" ");
+}
+function textOn(c){
+  const m = /^#([0-9a-f]{6})$/i.exec(c || ""); if (!m) return "#fff";
+  const n = parseInt(m[1],16), r = n>>16, g = (n>>8)&255, b = n&255;
+  return (0.299*r + 0.587*g + 0.114*b) > 170 ? "#1f2328" : "#fff";
+}
+function isoWeek(d){
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day);
+  return Math.ceil(((t - new Date(Date.UTC(t.getUTCFullYear(),0,1))) / 864e5 + 1) / 7);
 }
 function ago(ms){
   const s = Math.max(0, Math.round((Date.now()-ms)/1000));
-  if (s < 10) return "방금 전";
-  if (s < 60) return s + "초 전";
-  const m = Math.floor(s/60);
-  return m < 60 ? m + "분 전" : Math.floor(m/60) + "시간 전";
+  if (s < 15) return "방금 전"; if (s < 60) return `${s}초 전`;
+  const m = Math.floor(s/60); return m < 60 ? `${m}분 전` : `${Math.floor(m/60)}시간 전`;
 }
-let toastT;
-function toast(msg){
-  const t = document.getElementById("toast");
-  t.textContent = msg; t.classList.add("on");
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2200);
+const fmtCache = {};
+function hourIn(d, tz){
+  const f = fmtCache[tz] ||= new Intl.DateTimeFormat("en-US", {timeZone:tz, hour:"numeric", minute:"2-digit", hourCycle:"h23"});
+  const p = f.formatToParts(d); const H = +p.find(x => x.type === "hour").value % 24, M = p.find(x => x.type === "minute").value;
+  return `${ampm(H)} ${H%12||12}${M === "00" ? "시" : ":"+M}`;
 }
-function store(key, val){ try { localStorage.setItem(key, JSON.stringify(val)); } catch(e){} }
-function load(key, dflt){ try { const v = localStorage.getItem(key); return v == null ? dflt : JSON.parse(v); } catch(e){ return dflt; } }
+function tzShort(tz, d){
+  try { return new Intl.DateTimeFormat("en-US", {timeZone:tz, timeZoneName:"short"}).formatToParts(d).find(p => p.type === "timeZoneName").value; }
+  catch(e){ return tz; }
+}
+function htmlToText(s){
+  if (!s || !/<[a-z][\s\S]*>/i.test(s)) return s || "";
+  const doc = new DOMParser().parseFromString(s.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h\d)>/gi, "\n"), "text/html");
+  return (doc.body.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
+}
+function store(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+function load(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch(e){ return d; } }
+const rid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 
-/* ---------- state ---------- */
+/* ================= settings & state ================= */
+const SET = Object.assign({weekStart:0, weekends:true, tz2:"", dur:60, workStart:9, workEnd:18, theme:"system"}, load("cal.set", {}));
+function saveSet(){ store("cal.set", SET); applyTheme(); }
+function applyTheme(){
+  if (SET.theme === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", SET.theme);
+}
+const clientId = () => load("cal.clientId", "") || DEFAULT_CLIENT_ID;
+
 const S = {
-  mcp: null,
-  view: load("gcal.view","month") === "week" ? "week" : "month",
-  cursor: sod(new Date()),
-  cals: [],
-  hidden: new Set(load("gcal.hidden",[])),
-  data: new Map(),      // calId -> {events, role, stored, more}
-  errors: new Map(),    // calId -> McpError
-  loading: new Set(),
-  unsubs: new Map(),
-  calUnsub: null,
-  wkey: "",
-  calsError: null,
-  ready: false
+  be: null, mode: null, account: "",
+  view: ["day","week","month","ndays"].includes(load("cal.view","week")) ? load("cal.view","week") : "week",
+  nDays: clamp(+load("cal.nDays", 3) || 3, 2, 9),
+  cursor: sod(new Date()), mini: null,
+  cals: [], hidden: new Set(load("cal.hidden", []) || []),
+  events: new Map(), fetched: null, gen: 0, mut: 0, pending: 0,
+  loading: false, lastSync: 0, error: null, authNeeded: false,
+  sel: null, panel: null, draft: null, undo: [],
+  dragging: false, needRender: false, sideOpen: load("cal.side", innerWidth > 900)
 };
-const visibleIds = () => S.cals.filter(c => !S.hidden.has(c.id)).map(c => c.id);
+S.mini = new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1);
+
 const calById = id => S.cals.find(c => c.id === id);
-const calColor = id => { const i = S.cals.findIndex(c => c.id === id); return (calById(id)?.color) || PALETTE[Math.max(i,0) % PALETTE.length]; };
-const evColor = e => GCOLORS[e.colorId] || calColor(e.calId);
-const writable = id => { const r = S.data.get(id)?.role; return r ? (r === "owner" || r === "writer") : !/#holiday@/.test(id); };
-
-function monthWeeks(){
-  const y = S.cursor.getFullYear(), m = S.cursor.getMonth();
-  return Math.ceil((new Date(y, m, 1).getDay() + new Date(y, m+1, 0).getDate()) / 7);
-}
-function range(){
-  if (S.view === "month"){
-    const first = new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1);
-    const s = addDays(first, -first.getDay());
-    return [s, addDays(s, 7 * monthWeeks())];
-  }
-  const s = addDays(S.cursor, -S.cursor.getDay());
-  return [s, addDays(s, 7)];
+const visible = id => !S.hidden.has(id);
+const calColor = id => calById(id)?.color || PALETTE[0];
+const evColor = e => (e.colorId && EVCOL[e.colorId]?.[1]) || calColor(e.calId);
+const calWritable = id => { const r = calById(id)?.role; return r === "owner" || r === "writer"; };
+const canEdit = e => e.draft || (calWritable(e.calId) && (e.organizerSelf || e.guestsCanModify));
+const keyOf = e => e.calId + "::" + e.id;
+const hasGuests = e => (e.attendees || []).some(a => !a.self);
+const isAllRow = e => e.allDay || (e.end - e.start) >= 864e5;
+const cmpEv = (a,b) => (b.allDay - a.allDay) || (a.start - b.start) || tt(a).localeCompare(tt(b));
+function defaultCalId(){
+  const last = load("cal.lastCal", null);
+  if (last && calById(last) && calWritable(last)) return last;
+  return S.cals.find(c => c.primary && calWritable(c.id))?.id || S.cals.find(c => calWritable(c.id))?.id || null;
 }
 
-/* ---------- data ---------- */
 function norm(raw, calId){
   if (!raw || raw.status === "cancelled") return null;
   if (raw.eventType === "workingLocation" || raw.eventType === "WORKING_LOCATION") return null;
-  const s = raw.start || {}, e = raw.end || {};
+  const s = raw.start || {}, en = raw.end || {};
   let allDay = false, start, end;
-  if (s.date){ allDay = true; start = parseYMD(s.date); end = e.date ? parseYMD(e.date) : addDays(start,1); }
-  else if (s.dateTime){ start = new Date(s.dateTime); end = e.dateTime ? new Date(e.dateTime) : new Date(+start + 36e5); }
+  if (s.date){ allDay = true; start = parseYMD(s.date); end = en.date ? parseYMD(en.date) : addDays(start, 1); if (end <= start) end = addDays(start, 1); }
+  else if (s.dateTime){ start = new Date(s.dateTime); end = en.dateTime ? new Date(en.dateTime) : addMin(start, 60); if (end <= start) end = addMin(start, 15); }
   else return null;
   if (isNaN(start) || isNaN(end)) return null;
+  const attendees = (raw.attendees || []).filter(a => !a.resource && a.email).map(a => ({
+    email: a.email, name: a.displayName || "", status: a.responseStatus || "needsAction", self: !!a.self, organizer: !!a.organizer
+  }));
+  const selfA = attendees.find(a => a.self);
+  const meet = raw.hangoutLink || ((raw.conferenceData && raw.conferenceData.entryPoints) || []).find(p => p.entryPointType === "video")?.uri || "";
   return {
-    id: raw.id, calId, title: raw.summary || "(제목 없음)", allDay, start, end,
-    location: raw.location || "", description: raw.description || "",
-    colorId: raw.colorId, link: raw.htmlLink, attendees: (raw.attendees || []).length,
-    recurring: !!raw.recurringEventId
+    id: raw.id, calId, title: raw.summary || "", allDay, start, end,
+    location: raw.location || "", description: raw.description || "", colorId: raw.colorId || "",
+    link: raw.htmlLink || "", attendees, selfStatus: selfA ? selfA.status : "",
+    organizerSelf: !raw.organizer || !!raw.organizer.self || raw.organizer.email === calId,
+    guestsCanModify: !!raw.guestsCanModify,
+    recurring: !!raw.recurringEventId, recurringEventId: raw.recurringEventId || "",
+    meet: typeof meet === "string" && /^https:\/\//.test(meet) ? meet : "",
+    transparent: raw.transparency === "transparent", raw
   };
 }
-function payloadOf(result){
-  const p = result && result.payload;
-  return p && typeof p === "object" ? p : {};
-}
-function startCalWatch(){
-  if (S.calUnsub) S.calUnsub();
-  S.calUnsub = S.mcp.watchTool(SERVER, "list_calendars", {pageSize:250}, ev => {
-    if (ev.type === "data"){
-      const list = payloadOf(ev.result).calendars || [];
-      S.cals = list.map((c,i) => ({
-        id: c.id, name: c.summary || c.id,
-        color: /#holiday@/.test(c.id) ? "#33b679" : PALETTE[i % PALETTE.length]
-      }));
-      S.calsError = null; S.ready = true;
-      S.wkey = ""; rewatch();
-    } else {
-      S.calsError = ev.error; S.ready = true;
-    }
-    renderAll();
-  }, {refetchInterval: 300000});
-}
-function rewatch(){
-  if (!S.mcp) return;
-  const [a,b] = range();
-  const ids = visibleIds();
-  const key = `${localISO(a)}|${localISO(b)}|${ids.slice().sort().join(",")}`;
-  if (key === S.wkey) return;
-  S.wkey = key;
-  for (const u of S.unsubs.values()) u();
-  S.unsubs.clear();
-  S.loading = new Set(ids);
-  for (const id of ids){
-    const unsub = S.mcp.watchTool(SERVER, "list_events",
-      {calendarId:id, startTime:localISO(a), endTime:localISO(b), pageSize:250, orderBy:"startTime"},
-      ev => onEvents(id, ev), {refetchInterval: 30000});
-    S.unsubs.set(id, unsub);
-  }
-}
-function onEvents(id, ev){
-  if (ev.type === "data"){
-    const p = payloadOf(ev.result);
-    S.data.set(id, {
-      events: (p.events || []).map(r => norm(r,id)).filter(Boolean),
-      role: p.accessRole,
-      stored: (ev.result.cache && ev.result.cache.storedAt) || Date.now(),
-      more: !!p.nextPageToken
-    });
-    S.errors.delete(id);
-  } else {
-    S.errors.set(id, ev.error);
-    const c = ev.error && ev.error.code;
-    if (["needs_reauth","server_not_connected","blocked_by_policy","approval_required","not_in_manifest"].includes(c)) S.data.delete(id);
-  }
-  S.loading.delete(id);
-  renderAll();
-}
-async function refresh(){
-  if (!S.mcp) return;
-  S.loading = new Set(visibleIds()); renderStatus();
-  try { await S.mcp.invalidate(SERVER, "list_events"); } catch(e){ S.loading.clear(); }
-  setTimeout(() => { S.loading.clear(); renderStatus(); }, 4000);
+
+/* ================= backends ================= */
+let gisPromise = null;
+function loadGis(){
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  return gisPromise ||= new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+    s.onload = () => res();
+    s.onerror = () => { gisPromise = null; rej(new Error("Google 로그인 스크립트를 불러오지 못했어요. 네트워크를 확인해 주세요.")); };
+    document.head.append(s);
+  });
 }
 
-/* ---------- event helpers ---------- */
-const cmp = (a,b) => (b.allDay - a.allDay) || (a.start - b.start) || a.title.localeCompare(b.title);
+function GoogleBackend(cid){
+  let tok = load("cal.gtoken", null);
+  const be = {name:"google", account: load("cal.ghint", ""),
+    caps:{meet:true, guests:true, rsvp:true, recurrence:true, recurringAll:true, colors:true, search:true, move:true}};
+  const enc = encodeURIComponent;
+  const authErr = () => Object.assign(new Error("Google 로그인이 필요해요."), {code:"auth"});
+  be.hasToken = () => !!(tok && tok.t && tok.exp > Date.now() + 60e3);
+  be.ensureLib = loadGis;
+  be.signIn = () => new Promise((res, rej) => {
+    const go = () => {
+      try {
+        const tc = google.accounts.oauth2.initTokenClient({
+          client_id: cid, scope: SCOPES,
+          callback: r => {
+            if (r.error) return rej(new Error(r.error_description || r.error));
+            if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPES.split(" ")))
+              return rej(new Error("캘린더 권한을 모두 허용해야 해요. 다시 연결하면서 체크박스를 모두 선택해 주세요."));
+            tok = {t: r.access_token, exp: Date.now() + (+r.expires_in || 3600) * 1000};
+            store("cal.gtoken", tok); res();
+          },
+          error_callback: er => rej(new Error(
+            er && er.type === "popup_closed" ? "로그인 창이 닫혔어요." :
+            er && er.type === "popup_failed_to_open" ? "팝업이 차단됐어요. 이 사이트의 팝업을 허용한 뒤 다시 시도해 주세요." :
+            "Google 로그인에 실패했어요."))
+        });
+        tc.requestAccessToken({prompt: "", login_hint: be.account || undefined});
+      } catch(e){ rej(e); }
+    };
+    if (window.google?.accounts?.oauth2) go(); else loadGis().then(go, rej);
+  });
+  be.signOut = () => {
+    try { if (tok && tok.t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(tok.t, () => {}); } catch(e){}
+    tok = null; store("cal.gtoken", null); store("cal.ghint", "");
+  };
+  async function call(method, path, {query, body} = {}){
+    if (!be.hasToken()) throw authErr();
+    const url = new URL(API + path);
+    for (const [k,v] of Object.entries(query || {})) if (v != null && v !== "") url.searchParams.set(k, v);
+    const r = await fetch(url, {method, headers: Object.assign({Authorization: "Bearer " + tok.t}, body ? {"Content-Type":"application/json"} : {}), body: body ? JSON.stringify(body) : undefined});
+    if (r.status === 401){ tok = null; store("cal.gtoken", null); throw authErr(); }
+    if (r.status === 204) return null;
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error((j && j.error && j.error.message) || `HTTP ${r.status}`), {status: r.status});
+    return j;
+  }
+  const timeBody = (allDay, s, e) => allDay
+    ? {start:{date:ymd(s), dateTime:null, timeZone:null}, end:{date:ymd(e), dateTime:null, timeZone:null}}
+    : {start:{dateTime:localISO(s), timeZone:TZ, date:null}, end:{dateTime:localISO(e), timeZone:TZ, date:null}};
+  const meetReq = () => ({createRequest:{requestId: rid(), conferenceSolutionKey:{type:"hangoutsMeet"}}});
+
+  be.listCalendars = async () => {
+    const out = []; let pageToken;
+    do { const j = await call("GET", "/users/me/calendarList", {query:{maxResults:250, pageToken}}); out.push(...(j.items || [])); pageToken = j.nextPageToken; } while (pageToken);
+    const prim = out.find(c => c.primary);
+    if (prim){ be.account = prim.id; store("cal.ghint", prim.id); }
+    return out.filter(c => !c.deleted && !c.hidden)
+      .sort((a,b) => (b.primary?1:0) - (a.primary?1:0))
+      .map(c => ({id:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", role:c.accessRole, primary:!!c.primary, selected:c.selected !== false}));
+  };
+  be.listEvents = async (calId, a, b) => {
+    const items = []; let pageToken, role;
+    do {
+      const j = await call("GET", `/calendars/${enc(calId)}/events`, {query:{timeMin:a.toISOString(), timeMax:b.toISOString(), singleEvents:true, orderBy:"startTime", maxResults:2500, pageToken}});
+      items.push(...(j.items || [])); role = j.accessRole; pageToken = j.nextPageToken;
+    } while (pageToken);
+    return {items, role};
+  };
+  be.create = (calId, f) => {
+    const body = {summary:f.title, ...timeBody(f.allDay, f.start, f.end)};
+    for (const k of ["start","end"]) for (const x of Object.keys(body[k])) if (body[k][x] == null) delete body[k][x];
+    if (f.location) body.location = f.location;
+    if (f.description) body.description = f.description;
+    if (f.colorId) body.colorId = f.colorId;
+    if (f.attendees && f.attendees.length) body.attendees = f.attendees.map(email => ({email}));
+    if (f.recurrence) body.recurrence = [f.recurrence];
+    if (f.meet) body.conferenceData = meetReq();
+    return call("POST", `/calendars/${enc(calId)}/events`, {query:{conferenceDataVersion:1, sendUpdates: body.attendees ? "all" : "none"}, body});
+  };
+  be.update = async (ev, ch, {scope = "one", notify = false} = {}) => {
+    let calId = ev.calId;
+    const sendUpdates = notify ? "all" : "none";
+    if (ch.calId && ch.calId !== ev.calId){
+      await call("POST", `/calendars/${enc(calId)}/events/${enc(ev.id)}/move`, {query:{destination: ch.calId, sendUpdates}});
+      calId = ch.calId;
+    }
+    const target = scope === "all" && ev.recurringEventId ? ev.recurringEventId : ev.id;
+    const body = {};
+    if ("title" in ch) body.summary = ch.title;
+    if ("location" in ch) body.location = ch.location;
+    if ("description" in ch) body.description = ch.description;
+    if ("colorId" in ch) body.colorId = ch.colorId || null;
+    if ("start" in ch || "end" in ch || "allDay" in ch){
+      let s = ch.start ?? ev.start, e = ch.end ?? ev.end; const ad = ch.allDay ?? ev.allDay;
+      if (scope === "all" && ev.recurringEventId){
+        const master = await call("GET", `/calendars/${enc(calId)}/events/${enc(ev.recurringEventId)}`);
+        const ms = master.start.date ? parseYMD(master.start.date) : new Date(master.start.dateTime);
+        const dur = e - s; s = new Date(+ms + (s - ev.start)); e = new Date(+s + dur);
+      }
+      Object.assign(body, timeBody(ad, s, e));
+    }
+    if (ch.attendees){
+      const cur = (ev.raw && ev.raw.attendees) || [];
+      body.attendees = ch.attendees.map(em => cur.find(a => a.email && a.email.toLowerCase() === em.toLowerCase()) || {email: em})
+        .concat(cur.filter(a => a.resource));
+    }
+    if (ch.meet) body.conferenceData = meetReq();
+    if (!Object.keys(body).length) return null;
+    return call("PATCH", `/calendars/${enc(calId)}/events/${enc(target)}`, {query:{conferenceDataVersion:1, sendUpdates}, body});
+  };
+  be.remove = (ev, {scope = "one", notify = false} = {}) => {
+    const target = scope === "all" && ev.recurringEventId ? ev.recurringEventId : ev.id;
+    return call("DELETE", `/calendars/${enc(ev.calId)}/events/${enc(target)}`, {query:{sendUpdates: notify ? "all" : "none"}});
+  };
+  be.rsvp = (ev, status) => {
+    const atts = ((ev.raw && ev.raw.attendees) || []).map(a => a.self ? Object.assign({}, a, {responseStatus: status}) : a);
+    return call("PATCH", `/calendars/${enc(ev.calId)}/events/${enc(ev.id)}`, {query:{sendUpdates:"all"}, body:{attendees: atts}});
+  };
+  be.search = async (q, calIds) => {
+    const now = new Date();
+    const res = await Promise.allSettled(calIds.map(id => call("GET", `/calendars/${enc(id)}/events`, {query:{q, singleEvents:true, orderBy:"startTime", maxResults:25, timeMin:addDays(now,-365).toISOString(), timeMax:addDays(now,365).toISOString()}})
+      .then(j => (j.items || []).map(r => norm(r, id)).filter(Boolean))));
+    return res.flatMap(r => r.status === "fulfilled" ? r.value : []);
+  };
+  return be;
+}
+
+// claude.ai 아티팩트 안에서 열렸을 때: 커넥터(MCP)로 Google 캘린더에 접근
+function McpBackend(mcp){
+  const SV = "Google Calendar";
+  const call = async (tool, input) => { const r = await mcp.callTool(SV, tool, input); const p = r && r.payload; return p && typeof p === "object" ? p : (r || {}); };
+  const times = f => f.allDay ? {startTime:`${ymd(f.start)}T00:00:00`, endTime:`${ymd(f.end)}T00:00:00`, allDay:true} : {startTime:localISO(f.start), endTime:localISO(f.end)};
+  return {
+    name:"mcp", account:"",
+    caps:{meet:false, guests:false, rsvp:false, recurrence:false, recurringAll:false, colors:false, search:false, move:false},
+    async listCalendars(){
+      const p = await call("list_calendars", {pageSize:250});
+      return (p.calendars || []).map((c,i) => ({id:c.id, name:c.summaryOverride || c.summary || c.id,
+        color: c.backgroundColor || (/#holiday@/.test(c.id) ? "#33b679" : PALETTE[i % PALETTE.length]),
+        role: c.accessRole || (/#holiday@|#contacts@|#weeknum@/.test(c.id) ? "reader" : "owner"),
+        primary: !!c.primary || (c.id === c.summary && /@/.test(c.id)), selected: c.selected !== false}));
+    },
+    async listEvents(id, a, b){
+      const p = await call("list_events", {calendarId:id, startTime:localISO(a), endTime:localISO(b), pageSize:250, orderBy:"startTime"});
+      return {items: p.events || [], role: p.accessRole};
+    },
+    async create(calId, f){
+      const inp = {calendarId:calId, summary:f.title, ...times(f)};
+      if (f.location) inp.location = f.location;
+      if (f.description) inp.description = f.description;
+      const p = await call("create_event", inp); return p.event || p;
+    },
+    update(ev, ch){
+      const inp = {calendarId:ev.calId, eventId:ev.id};
+      if ("title" in ch) inp.summary = ch.title;
+      if ("location" in ch) inp.location = ch.location;
+      if ("description" in ch) inp.description = ch.description;
+      if ("start" in ch || "end" in ch || "allDay" in ch){
+        const f = {allDay: ch.allDay ?? ev.allDay, start: ch.start ?? ev.start, end: ch.end ?? ev.end};
+        Object.assign(inp, times(f)); if (!f.allDay && ev.allDay) inp.allDay = false;
+      }
+      return call("update_event", inp);
+    },
+    remove(ev){ return call("delete_event", {calendarId:ev.calId, eventId:ev.id}); }
+  };
+}
+
+// 데모: 브라우저에만 저장되는 가짜 데이터
+function demoSeed(){
+  const t = sod(new Date()); const mon = addDays(t, -((t.getDay() + 6) % 7));
+  const at = (dd, H, M = 0) => { const d = addDays(mon, dd); d.setHours(H, M, 0, 0); return d; };
+  const T = (s,e) => ({start:{dateTime:localISO(s)}, end:{dateTime:localISO(e)}});
+  const D = (s,e) => ({start:{date:ymd(s)}, end:{date:ymd(e)}});
+  const ME = {email:"demo@example.com", displayName:"나", self:true};
+  const MEET = "https://example.com/demo-meeting";
+  const ev = []; let n = 0; const id = () => "seed" + (n++);
+  for (let i = -21; i <= 28; i++){
+    const d = addDays(mon, i); if (isWeekend(d)) continue;
+    const s = new Date(d); s.setHours(9, 30, 0, 0);
+    ev.push({id:id(), calId:"work", summary:"데일리 스탠드업", recurringEventId:"standup", ...T(s, addMin(s, 15)), organizer:{self:true}, hangoutLink:MEET});
+  }
+  ev.push({id:id(), calId:"work", summary:"디자인 리뷰", location:"3층 회의실", description:"새 캘린더 화면 시안 검토", ...T(at(1,14), at(1,15)), organizer:{self:true}, hangoutLink:MEET,
+    attendees:[{...ME, organizer:true, responseStatus:"accepted"}, {email:"minji@example.com", displayName:"김민지", responseStatus:"accepted"}, {email:"junho@example.com", displayName:"이준호", responseStatus:"tentative"}, {email:"seoyeon@example.com", displayName:"박서연", responseStatus:"needsAction"}]});
+  ev.push({id:id(), calId:"work", summary:"고객사 미팅", location:"강남역", ...T(at(1,14,30), at(1,16)), organizer:{self:true}});
+  ev.push({id:id(), calId:"me", summary:"점심 약속", location:"을지로", ...T(at(2,12), at(2,13)), colorId:"5", organizer:{self:true}});
+  ev.push({id:id(), calId:"work", summary:"1:1 미팅", ...T(at(3,16), at(3,16,30)), organizer:{self:true}, hangoutLink:MEET,
+    attendees:[{...ME, organizer:true, responseStatus:"accepted"}, {email:"minji@example.com", displayName:"김민지", responseStatus:"accepted"}]});
+  ev.push({id:id(), calId:"work", summary:"분기 계획 회의", description:"다음 분기 목표 정리", ...T(at(4,10), at(4,11,30)), organizer:{email:"lead@example.com", displayName:"팀장"},
+    attendees:[{email:"lead@example.com", displayName:"팀장", organizer:true, responseStatus:"accepted"}, {...ME, responseStatus:"needsAction"}]});
+  ev.push({id:id(), calId:"work", summary:"팀 워크숍", location:"가평", ...D(addDays(mon,3), addDays(mon,5)), organizer:{self:true}, transparency:"transparent"});
+  [0,2,4].forEach(dd => ev.push({id:id(), calId:"me", summary:"운동", ...T(at(dd,19), at(dd,20)), colorId:"2", organizer:{self:true}}));
+  ev.push({id:id(), calId:"me", summary:"치과 예약", ...T(at(8,11), at(8,11,40)), organizer:{self:true}});
+  ev.push({id:id(), calId:"me", summary:"가족 저녁", ...T(at(5,18), at(5,20)), colorId:"4", organizer:{self:true}});
+  ev.push({id:id(), calId:"me", summary:"여행", ...D(addDays(mon,12), addDays(mon,16)), colorId:"7", organizer:{self:true}, transparency:"transparent"});
+  const soon = new Date(); soon.setMinutes(0,0,0); soon.setHours(soon.getHours() + 2);
+  if (sameDay(soon, t)) ev.push({id:id(), calId:"work", summary:"주간 회고", ...T(soon, addMin(soon, 45)), organizer:{self:true}, hangoutLink:MEET});
+  const y = t.getFullYear();
+  [[`${y}-12-25`,"기독탄신일"],[`${y+1}-01-01`,"신정"],[`${y}-10-03`,"개천절"],[`${y}-10-09`,"한글날"]]
+    .forEach(([d,nm]) => { const s = parseYMD(d); ev.push({id:id(), calId:"holiday", summary:nm, ...D(s, addDays(s,1)), organizer:{email:"holiday"}, transparency:"transparent"}); });
+  return {v:2, cals:[
+    {id:"me", name:"내 캘린더", color:"#3b6ff5", role:"owner", primary:true},
+    {id:"work", name:"업무", color:"#0f9d76", role:"owner"},
+    {id:"holiday", name:"대한민국의 휴일", color:"#e8a317", role:"reader"}], events:ev};
+}
+function DemoBackend(){
+  let db = load("cal.demo", null); if (!db || db.v !== 2) db = demoSeed();
+  const save = () => store("cal.demo", db);
+  save();
+  const wait = v => new Promise(r => setTimeout(() => r(v), 140));
+  const rs = x => x.start.date ? parseYMD(x.start.date) : new Date(x.start.dateTime);
+  const re = x => x.end.date ? parseYMD(x.end.date) : new Date(x.end.dateTime);
+  const raw = (allDay, s, e) => allDay ? {start:{date:ymd(s)}, end:{date:ymd(e)}} : {start:{dateTime:localISO(s)}, end:{dateTime:localISO(e)}};
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const MEET = "https://example.com/demo-meeting";
+  return {
+    name:"demo", account:"demo@example.com",
+    caps:{meet:true, guests:true, rsvp:true, recurrence:false, recurringAll:true, colors:true, search:true, move:true},
+    listCalendars: () => wait(clone(db.cals)),
+    listEvents: (id, a, b) => wait({items: db.events.filter(x => x.calId === id && rs(x) < b && re(x) > a).map(clone), role: db.cals.find(c => c.id === id)?.role}),
+    create(calId, f){
+      const x = {id:"d" + rid().slice(0,9), calId, summary:f.title, location:f.location || "", description:f.description || "", ...raw(f.allDay, f.start, f.end), organizer:{self:true}};
+      if (f.colorId) x.colorId = f.colorId;
+      if (f.attendees && f.attendees.length) x.attendees = [{email:"demo@example.com", displayName:"나", self:true, organizer:true, responseStatus:"accepted"}, ...f.attendees.filter(em => em !== "demo@example.com").map(em => ({email:em, responseStatus:"needsAction"}))];
+      if (f.meet) x.hangoutLink = MEET;
+      db.events.push(x); save(); return wait(clone(x));
+    },
+    update(ev, ch, {scope = "one"} = {}){
+      const targets = scope === "all" && ev.recurringEventId ? db.events.filter(x => x.recurringEventId === ev.recurringEventId) : db.events.filter(x => x.id === ev.id);
+      const s = ch.start ?? ev.start, e = ch.end ?? ev.end, ad = ch.allDay ?? ev.allDay, delta = s - ev.start, dur = e - s;
+      for (const x of targets){
+        if ("title" in ch) x.summary = ch.title;
+        if ("location" in ch) x.location = ch.location;
+        if ("description" in ch) x.description = ch.description;
+        if ("colorId" in ch) x.colorId = ch.colorId || undefined;
+        if (ch.calId) x.calId = ch.calId;
+        if ("start" in ch || "end" in ch || "allDay" in ch){
+          if (x.id === ev.id) Object.assign(x, raw(ad, s, e));
+          else { const ns = new Date(+rs(x) + delta); Object.assign(x, raw(ad, ns, new Date(+ns + dur))); }
+        }
+        if (ch.attendees){
+          const cur = x.attendees || [];
+          const list = ch.attendees.map(em => cur.find(a => a.email.toLowerCase() === em.toLowerCase()) || {email:em, responseStatus:"needsAction"});
+          if (list.length && !list.some(a => a.self)) list.unshift({email:"demo@example.com", displayName:"나", self:true, organizer:true, responseStatus:"accepted"});
+          x.attendees = list;
+        }
+        if (ch.meet) x.hangoutLink = MEET;
+      }
+      save(); return wait(null);
+    },
+    remove(ev, {scope = "one"} = {}){
+      db.events = db.events.filter(x => scope === "all" && ev.recurringEventId ? x.recurringEventId !== ev.recurringEventId : x.id !== ev.id);
+      save(); return wait(null);
+    },
+    rsvp(ev, status){ const x = db.events.find(x => x.id === ev.id); (x && x.attendees || []).forEach(a => { if (a.self) a.responseStatus = status; }); save(); return wait(null); },
+    search(q){ const ql = q.toLowerCase(); return wait(db.events.filter(x => (x.summary || "").toLowerCase().includes(ql)).slice(0, 25).map(x => norm(clone(x), x.calId)).filter(Boolean)); },
+    reset(){ db = demoSeed(); save(); }
+  };
+}
+
+/* ================= data ================= */
 function allEvents(){
   const out = [];
-  for (const id of visibleIds()){ const d = S.data.get(id); if (d) out.push(...d.events); }
+  for (const c of S.cals) if (visible(c.id)) out.push(...(S.events.get(c.id) || []));
+  if (S.draft) out.push(S.draft);
   return out;
 }
-function eventsOn(day, list){
-  const d0 = day, d1 = addDays(day,1);
-  return list.filter(e => e.start < d1 && (e.end > d0 || e.start >= d0)).sort(cmp);
+const findEv = key => allEvents().find(e => keyOf(e) === key);
+function localPut(calId, id, obj){ const arr = S.events.get(calId); if (!arr) return; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr[i] = obj; }
+function localReplace(ev, patch){ const arr = S.events.get(ev.calId); if (!arr) return null; const i = arr.findIndex(x => x.id === ev.id); if (i < 0) return null; arr[i] = Object.assign({}, arr[i], patch); return arr[i]; }
+function localRemove(ev){ const arr = S.events.get(ev.calId); if (arr) S.events.set(ev.calId, arr.filter(x => x.id !== ev.id)); }
+function localAdd(ev){ const arr = S.events.get(ev.calId) || []; arr.push(ev); S.events.set(ev.calId, arr); }
+
+async function mutate(fn){
+  S.pending++; S.mut++;
+  try { return await fn(); }
+  finally { S.pending--; S.mut++; scheduleRefetch(); }
+}
+let refetchT;
+function scheduleRefetch(ms = 700){ clearTimeout(refetchT); refetchT = setTimeout(() => fetchEvents(), ms); }
+
+async function init(){
+  S.loading = true; S.error = null; renderAll();
+  try {
+    const cals = await S.be.listCalendars();
+    S.cals = cals; S.account = S.be.account || "";
+    if (load("cal.hidden", null) === null){ S.hidden = new Set(cals.filter(c => c.selected === false).map(c => c.id)); store("cal.hidden", [...S.hidden]); }
+  } catch(e){ S.loading = false; handleErr(e); renderAll(); return; }
+  S.loading = false; S.fetched = null;
+  renderAll(); await fetchEvents();
+}
+async function fetchEvents(){
+  if (!S.be || !S.cals.length || S.authNeeded) return;
+  const [a,b] = range(); const fa = addDays(a, -7), fb = addDays(b, 7);
+  const gen = ++S.gen, mut = S.mut, ids = S.cals.map(c => c.id);
+  S.loading = true; renderStatus();
+  const res = await Promise.allSettled(ids.map(id => S.be.listEvents(id, fa, fb)));
+  if (gen !== S.gen) return;
+  S.loading = false;
+  if (mut !== S.mut || S.pending){ scheduleRefetch(); renderStatus(); return; }
+  let err = null; const next = new Map();
+  res.forEach((r, i) => {
+    const id = ids[i];
+    if (r.status === "fulfilled"){
+      const {items, role} = r.value || {};
+      if (role){ const c = calById(id); if (c) c.role = role; }
+      next.set(id, (items || []).map(x => norm(x, id)).filter(Boolean));
+    } else { err = err || r.reason; next.set(id, S.events.get(id) || []); }
+  });
+  S.events = next; S.fetched = {a:fa, b:fb};
+  if (err) handleErr(err); else { S.error = null; S.lastSync = Date.now(); }
+  if (S.dragging) S.needRender = true; else renderAll();
+}
+function ensureRange(){ const [a,b] = range(); if (!S.fetched || a < S.fetched.a || b > S.fetched.b) fetchEvents(); }
+
+function errMsg(e){
+  if (!e) return "";
+  const c = e.code, st = e.status, m = e.message || "";
+  if (c === "auth" || c === "needs_reauth") return "Google 로그인이 만료됐어요. 다시 연결해 주세요.";
+  if (c === "server_not_connected") return "claude.ai에 Google Calendar 커넥터가 연결돼 있지 않아요.";
+  if (c === "approval_required" || c === "consent_required" || c === "not_in_manifest") return "이 페이지에서 Google 캘린더 사용 허용이 필요해요.";
+  if (st === 403 && /has not been used|disabled|not been enabled/i.test(m)) return "Google Cloud 프로젝트에서 Google Calendar API를 '사용 설정'해 주세요.";
+  if (st === 403) return "권한이 없어요. " + m;
+  if (st === 404 || st === 410) return "일정을 찾을 수 없어요. 이미 삭제됐을 수 있어요.";
+  if (st === 429) return "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.";
+  if (e instanceof TypeError) return "네트워크에 연결할 수 없어요.";
+  return m || "문제가 생겼어요.";
+}
+function isAuth(e){ return e && (e.code === "auth" || e.code === "needs_reauth"); }
+function handleErr(e){ if (isAuth(e)) S.authNeeded = true; else S.error = e; renderBanner(); renderStatus(); }
+function failToast(e){ if (isAuth(e)){ S.authNeeded = true; renderBanner(); renderStatus(); } toast(errMsg(e)); }
+
+/* ================= connect ================= */
+function startGoogle(){
+  const be = GoogleBackend(clientId());
+  return be.signIn().then(() => {
+    S.be = be; S.mode = "google"; S.authNeeded = false; store("cal.mode", "google");
+    return init();
+  });
+}
+function reconnect(){
+  if (S.mode !== "google" || !S.be) return;
+  S.be.signIn().then(() => { S.authNeeded = false; S.error = null; if (S.cals.length) fetchEvents(); else init(); renderAll(); }, e => toast(e.message));
+}
+function startDemo(){ S.be = DemoBackend(); S.mode = "demo"; store("cal.mode", "demo"); init(); }
+async function disconnect(){
+  const demo = S.mode === "demo";
+  const ok = await choose(demo ? "데모를 종료할까요?" : "Google 연결을 해제할까요?",
+    demo ? "데모에서 바꾼 내용은 이 브라우저에 남아 있어요." : "이 브라우저에 저장된 로그인 정보를 지우고 권한을 취소해요. 캘린더 데이터는 그대로예요.",
+    [[demo ? "데모 종료" : "연결 해제", true, "dan"]]);
+  if (!ok) return;
+  closePanel(true);
+  if (S.be && S.be.signOut) S.be.signOut();
+  store("cal.mode", null);
+  Object.assign(S, {be:null, mode:null, cals:[], events:new Map(), fetched:null, authNeeded:false, error:null, lastSync:0, sel:null, undo:[]});
+  renderAll();
 }
 
-/* ---------- render ---------- */
-function renderAll(){ renderSide(); renderBar(); renderBanner(); renderStage(); renderStatus(); }
-
-function renderSide(){
-  const side = document.getElementById("side");
-  side.replaceChildren(
-    h("div", {class:"brand"}, "내 캘린더", h("small", null, "Google 캘린더 연동")),
-    h("button", {class:"btn primary", onclick:() => openEditor({mode:"create", date:newDefault(S.cursor)})}, "+ 일정 만들기"),
-    h("div", {class:"cals"},
-      h("p", {class:"sec-title"}, "캘린더"),
-      S.cals.length ? S.cals.map(c => {
-        const inp = h("input", {type:"checkbox", checked: !S.hidden.has(c.id) || null, onchange: e => {
-          if (e.target.checked) S.hidden.delete(c.id); else S.hidden.add(c.id);
-          store("gcal.hidden", [...S.hidden]); S.wkey = ""; rewatch(); renderAll();
-        }});
-        inp.checked = !S.hidden.has(c.id);
-        return h("label", {class:"calrow", style:`--c:${c.color}`}, inp, h("span", {class:"box"}), h("span", {class:"calname", title:c.name}, c.name));
-      }) : h("div", {class:"note"}, S.ready ? "캘린더가 없어요" : "불러오는 중…")
-    )
-  );
+/* ================= view & navigation ================= */
+function weekStartOf(d){ return addDays(sod(d), -((d.getDay() - SET.weekStart + 7) % 7)); }
+function viewDays(){
+  if (S.view === "day") return [S.cursor];
+  if (S.view === "ndays") return Array.from({length:S.nDays}, (_,i) => addDays(S.cursor, i));
+  const s = weekStartOf(S.cursor); const out = Array.from({length:7}, (_,i) => addDays(s, i));
+  return SET.weekends ? out : out.filter(d => !isWeekend(d));
 }
-
+function monthInfo(){
+  const first = new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1);
+  const start = weekStartOf(first), last = new Date(first.getFullYear(), first.getMonth()+1, 0);
+  return {first, start, weeks: Math.ceil((dayDiff(last, start) + 1) / 7)};
+}
+function range(){
+  if (S.view === "month"){ const {start, weeks} = monthInfo(); return [start, addDays(start, weeks*7)]; }
+  const d = viewDays(); return [d[0], addDays(d[d.length-1], 1)];
+}
+function afterNav(){ S.mini = new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1); renderAll(); ensureRange(); }
+function setView(v, n){
+  S.view = v; if (n) S.nDays = n;
+  store("cal.view", v); store("cal.nDays", S.nDays); afterNav();
+}
+function goToday(){ S.cursor = sod(new Date()); afterNav(); }
+function shift(dir){
+  if (S.view === "month") S.cursor = new Date(S.cursor.getFullYear(), S.cursor.getMonth() + dir, 1);
+  else if (S.view === "week") S.cursor = addDays(S.cursor, 7*dir);
+  else if (S.view === "day") S.cursor = addDays(S.cursor, dir);
+  else S.cursor = addDays(S.cursor, S.nDays*dir);
+  afterNav();
+}
 function titleText(){
   if (S.view === "month") return `${S.cursor.getFullYear()}년 ${S.cursor.getMonth()+1}월`;
-  const [a] = range(), b = addDays(a,6);
-  return a.getMonth() === b.getMonth()
-    ? `${a.getFullYear()}년 ${a.getMonth()+1}월 ${a.getDate()}일 – ${b.getDate()}일`
-    : `${a.getFullYear()}년 ${a.getMonth()+1}월 ${a.getDate()}일 – ${b.getMonth()+1}월 ${b.getDate()}일`;
+  const d = viewDays(), a = d[0], b = d[d.length-1];
+  if (S.view === "day") return `${a.getFullYear()}년 ${a.getMonth()+1}월 ${a.getDate()}일`;
+  if (a.getMonth() === b.getMonth()) return `${a.getFullYear()}년 ${a.getMonth()+1}월`;
+  if (a.getFullYear() === b.getFullYear()) return `${a.getFullYear()}년 ${a.getMonth()+1}월 – ${b.getMonth()+1}월`;
+  return `${a.getFullYear()}년 ${a.getMonth()+1}월 – ${b.getFullYear()}년 ${b.getMonth()+1}월`;
 }
-function shift(dir){
-  if (S.view === "month") S.cursor = new Date(S.cursor.getFullYear(), S.cursor.getMonth()+dir, 1);
-  else S.cursor = addDays(S.cursor, 7*dir);
-  rewatch(); renderAll();
+function toggleSide(){ S.sideOpen = !S.sideOpen; store("cal.side", S.sideOpen); renderAll(); }
+function toggleCal(id, solo){
+  if (solo){ S.hidden = new Set(S.cals.map(c => c.id).filter(x => x !== id)); }
+  else if (S.hidden.has(id)) S.hidden.delete(id); else S.hidden.add(id);
+  store("cal.hidden", [...S.hidden]); renderAll();
 }
-function renderBar(){
-  const bar = document.getElementById("bar");
-  bar.replaceChildren(
-    h("button", {class:"btn", onclick:() => { S.cursor = sod(new Date()); rewatch(); renderAll(); }}, "오늘"),
-    h("button", {class:"btn", "aria-label":"이전", onclick:() => shift(-1)}, "‹"),
-    h("button", {class:"btn", "aria-label":"다음", onclick:() => shift(1)}, "›"),
-    h("h1", null, titleText()),
-    h("span", {class:"spacer"}),
-    h("span", {class:"sync", id:"sync"}),
-    h("button", {class:"btn", onclick:refresh, title:"지금 다시 불러오기"}, "↻ 새로고침"),
-    h("div", {class:"seg", role:"group", "aria-label":"보기"},
-      ["month","week"].map(v => h("button", {"aria-pressed": String(S.view === v), onclick:() => {
-        S.view = v; store("gcal.view", v); S.wkey = ""; rewatch(); renderAll();
-      }}, v === "month" ? "월" : "주")))
+
+/* ================= render ================= */
+function renderAll(){
+  const connected = !!(S.be && S.cals.length);
+  const app = $("#app");
+  app.classList.toggle("bare", !connected);
+  app.classList.toggle("noside", !S.sideOpen);
+  if (connected){ renderSide(); renderTop(); }
+  renderBanner(); renderStage(); renderStatus();
+}
+
+function renderSide(){
+  const side = $("#side");
+  if (side.contains(document.activeElement) && document.activeElement !== document.body){ /* keep focus target */ }
+  const name = S.mode === "demo" ? "데모 캘린더" : (S.account || (S.mode === "mcp" ? "Google 캘린더" : "캘린더"));
+  side.replaceChildren(
+    h("div", {class:"acct"},
+      h("div", {class:"avatar"}, (name[0] || "C").toUpperCase()),
+      h("div", {class:"em ell", title:name}, name),
+      S.mode === "demo" ? h("span", {class:"badge"}, "데모") : S.mode === "mcp" ? h("span", {class:"badge"}, "claude.ai") : null,
+      h("span", {class:"sp"}),
+      h("button", {class:"ib", title:"사이드바 닫기", "aria-label":"사이드바 닫기", onclick:toggleSide}, icon("collapse"))),
+    h("button", {class:"btn pri new", onclick:() => quickCreate()}, h("span", null, "+ 새 일정"), h("span", {class:"kbd"}, "C")),
+    miniCal(),
+    nextUp() || "",
+    h("div", {class:"cals"},
+      h("div", {class:"hd"}, "캘린더"),
+      S.cals.map(c => h("div", {class:"calrow" + (visible(c.id) ? " on" : ""), style:`--c:${c.color}`, role:"checkbox", tabindex:"0",
+        "aria-checked":String(visible(c.id)), title: c.name + " · Alt+클릭: 이 캘린더만 보기",
+        onclick: e => toggleCal(c.id, e.altKey),
+        onkeydown: e => { if (e.key === " " || e.key === "Enter"){ e.preventDefault(); toggleCal(c.id); } }},
+        h("span", {class:"cb"}), h("span", {class:"nm ell"}, c.name), !calWritable(c.id) ? h("span", {class:"ro"}, "읽기 전용") : null))),
+    h("div", {class:"side-foot"},
+      h("button", {class:"sbtn", onclick:() => openPalette()}, icon("search"), "검색 및 명령", h("span", {class:"kbd"}, `${MOD} K`)),
+      h("button", {class:"sbtn", onclick:copyFree}, icon("copy"), "빈 시간 복사"),
+      h("button", {class:"sbtn", onclick:openSettings}, icon("gear"), "설정"),
+      h("button", {class:"sbtn", onclick:openKeys}, icon("kbd"), "단축키", h("span", {class:"kbd"}, "?")))
   );
+}
+function miniCal(){
+  const m0 = S.mini, start = weekStartOf(m0), lastDay = new Date(m0.getFullYear(), m0.getMonth()+1, 0);
+  const [ra, rb] = range(), t = sod(new Date());
+  const rows = [];
+  for (let w = 0; w < 6; w++){
+    const cells = [];
+    for (let i = 0; i < 7; i++){
+      const d = addDays(start, w*7 + i);
+      const inr = S.view !== "month" && d >= ra && d < rb && (SET.weekends || S.view !== "week" || !isWeekend(d));
+      const prevIn = inr && i > 0 && addDays(d,-1) >= ra; const nextIn = inr && i < 6 && addDays(d,1) < rb;
+      cells.push(h("td", {class:[d.getMonth() !== m0.getMonth() ? "out" : "", sameDay(d,t) ? "today" : "", inr ? "inr" : "", inr && !prevIn ? "first" : "", inr && !nextIn ? "last" : ""].join(" ")},
+        h("button", {"aria-label":fmtD(d), onclick:() => { S.cursor = d; afterNav(); }}, d.getDate())));
+    }
+    rows.push(h("tr", null, cells));
+    if (addDays(start, (w+1)*7) > lastDay) break;
+  }
+  return h("div", {class:"mini"},
+    h("div", {class:"mh"}, h("span", null, `${m0.getFullYear()}년 ${m0.getMonth()+1}월`),
+      h("span", null,
+        h("button", {class:"ib sm", "aria-label":"이전 달", onclick:() => { S.mini = new Date(m0.getFullYear(), m0.getMonth()-1, 1); renderSide(); }}, icon("left", 14)),
+        h("button", {class:"ib sm", "aria-label":"다음 달", onclick:() => { S.mini = new Date(m0.getFullYear(), m0.getMonth()+1, 1); renderSide(); }}, icon("right", 14)))),
+    h("table", null, h("thead", null, h("tr", null, Array.from({length:7}, (_,i) => h("th", null, DOW[(SET.weekStart + i) % 7])))), h("tbody", null, rows)));
+}
+function nextUp(){
+  const now = new Date(), end = addDays(sod(now), 1);
+  if (!S.fetched || now < S.fetched.a || now > S.fetched.b) return null;
+  const e = allEvents().filter(e => !e.draft && !e.allDay && e.end > now && e.start < end && e.selfStatus !== "declined").sort((a,b) => a.start - b.start)[0];
+  if (!e) return h("div", {class:"next"}, h("div", {class:"lb"}, "다음 일정"), h("div", {class:"note"}, "오늘 남은 일정이 없어요"));
+  const mins = Math.round((e.start - now) / 6e4);
+  const when = e.start <= now ? "진행 중" : mins < 60 ? `${mins}분 후` : `${Math.floor(mins/60)}시간${mins % 60 ? " " + (mins % 60) + "분" : ""} 후`;
+  return h("div", {class:"next", style:`--c:${evColor(e)}`},
+    h("div", {class:"lb"}, `다음 일정 · ${when}`),
+    h("button", {class:"tt", onclick:() => reveal(e)}, h("span", {class:"cdot"}), h("span", {class:"ell"}, tt(e))),
+    h("div", {class:"tm"}, `${fmtT(e.start)} – ${fmtT(e.end)}`),
+    e.meet ? h("a", {class:"btn pri sm", href:e.meet, target:"_blank", rel:"noopener"}, icon("video", 14), "참가") : null);
+}
+function renderTop(){
+  const sub = S.view === "month" ? "" : S.view === "day" ? `${DOW[S.cursor.getDay()]}요일` : `${isoWeek(viewDays().find(d => d.getDay() !== 0) || viewDays()[0])}주차`;
+  $("#top").replaceChildren(...[
+    !S.sideOpen ? h("button", {class:"ib", title:"사이드바 열기", "aria-label":"사이드바 열기", onclick:toggleSide}, icon("menu")) : null,
+    h("button", {class:"btn", onclick:goToday, title:"오늘 (T)"}, "오늘"),
+    h("button", {class:"ib", onclick:() => shift(-1), title:"이전 (K)", "aria-label":"이전"}, icon("left")),
+    h("button", {class:"ib", onclick:() => shift(1), title:"다음 (J)", "aria-label":"다음"}, icon("right")),
+    h("h1", null, titleText()), sub ? h("span", {class:"wk"}, sub) : null,
+    h("span", {class:"sp"}),
+    h("span", {class:"sync", id:"sync"}),
+    h("button", {class:"btn search", onclick:() => openPalette(), title:"검색 및 명령"}, h("span", {class:"lbl"}, icon("search", 14), " 검색"), h("span", {class:"kbd"}, `${MOD} K`)),
+    h("div", {class:"seg", role:"group", "aria-label":"보기"},
+      [["day","일","D"],["week","주","W"],["month","월","M"]].map(([v,l,k]) => h("button", {"aria-pressed":String(S.view === v), title:`${l} 보기 (${k})`, onclick:() => setView(v)}, l)),
+      S.view === "ndays" ? h("button", {"aria-pressed":"true", title:"숫자 키 2–9로 바꿀 수 있어요"}, `${S.nDays}일`) : null)
+  ].filter(Boolean));
 }
 function renderStatus(){
   const el = document.getElementById("sync"); if (!el) return;
-  const ids = visibleIds().filter(id => S.data.has(id));
-  let dot = "dot", txt;
-  if (!S.mcp){ dot = "dot off"; txt = "연결 안 됨"; }
-  else if (S.loading.size){ dot = "dot busy"; txt = "동기화 중…"; }
-  else if (ids.length){
-    const oldest = Math.min(...ids.map(id => S.data.get(id).stored));
-    txt = "실시간 동기화 · " + ago(oldest);
-  } else { dot = "dot off"; txt = S.ready ? "대기 중" : "연결 중…"; }
-  el.replaceChildren(h("span", {class:dot}), txt);
-}
-
-function errCopy(err){
-  const c = err && err.code;
-  const reconnect = "claude.ai 설정 → 커넥터에서 다시 연결해 주세요.";
-  switch (c){
-    case "needs_reauth": return ["Google 캘린더 인증이 만료됐어요.", reconnect];
-    case "server_not_connected": return ["Google 캘린더가 연결돼 있지 않아요.", "claude.ai 설정 → 커넥터에서 Google Calendar를 추가해 주세요."];
-    case "selection_required": return ["같은 이름의 커넥터가 여러 개예요.", "사용할 Google Calendar를 선택해 주세요."];
-    case "not_in_manifest": case "consent_required": return ["이 페이지에서 Google 캘린더 사용이 허용되지 않았어요.", "페이지를 새로 열어 허용해 주세요."];
-    case "blocked_by_policy": return ["이 도구를 지금은 사용할 수 없어요.", ""];
-    case "approval_required": return ["Google 캘린더 사용 승인이 필요해요.", ""];
-    case "server_unavailable": case "upstream_error": return ["Google 캘린더를 일시적으로 불러오지 못했어요.", "이전에 불러온 일정을 유지하고 있고, 곧 자동으로 다시 시도해요."];
-    case "response_too_large": return ["일정이 너무 많아 한 번에 불러오지 못했어요.", "다른 기간으로 이동해 보세요."];
-    default: return ["일정을 불러오는 중 문제가 생겼어요.", (err && err.message) || ""];
-  }
+  let cls = "dot", txt = "";
+  if (S.mode === "demo"){ cls = "dot off"; txt = "데모 데이터"; }
+  else if (S.authNeeded){ cls = "dot err"; txt = "연결 끊김"; }
+  else if (S.loading && !S.lastSync){ cls = "dot busy"; txt = "불러오는 중…"; }
+  else if (S.error){ cls = "dot err"; txt = "동기화 오류"; }
+  else if (S.loading){ cls = "dot busy"; txt = "동기화 중…"; }
+  else if (S.lastSync) txt = "동기화됨 · " + ago(S.lastSync);
+  else cls = "dot off";
+  el.replaceChildren(h("span", {class:cls}), h("span", {class:"tx"}, txt));
 }
 function renderBanner(){
-  const box = document.getElementById("banner");
-  let err = S.calsError;
-  if (!err){ for (const e of S.errors.values()){ err = e; break; } }
-  if (!S.mcp){
-    box.replaceChildren(h("div", {class:"banner"}, h("b", null, "이 화면에서는 Google 캘린더 연결을 사용할 수 없어요."),
-      h("span", {class:"note"}, "claude.ai에서 이 아티팩트를 열어 주세요.")));
+  const box = $("#banner");
+  if (!S.be || !S.cals.length){ box.replaceChildren(); return; }
+  if (S.authNeeded && S.mode === "google"){
+    box.replaceChildren(h("div", {class:"banner"}, h("b", null, "Google 로그인이 만료됐어요."), h("span", {class:"note"}, "다시 연결하면 바로 이어서 동기화해요."), h("button", {class:"btn pri sm", onclick:reconnect}, "다시 연결")));
     return;
   }
-  if (!err){ box.replaceChildren(); return; }
-  const [t, sub] = errCopy(err);
-  const kids = [h("b", null, t)];
-  if (sub) kids.push(h("span", {class:"note"}, sub));
-  if (err.code === "approval_required"){
-    kids.push(h("button", {class:"btn primary", onclick: async () => {
-      try { await S.mcp.callTool(SERVER, "list_calendars", {pageSize:250}); S.calsError = null; S.errors.clear(); S.wkey = ""; startCalWatch(); }
-      catch(e){ toast("승인되지 않았어요"); }
-    }}, "허용하고 불러오기"));
+  if (S.error){
+    box.replaceChildren(h("div", {class:"banner"}, h("b", null, "동기화하지 못했어요."), h("span", {class:"note"}, errMsg(S.error)), h("button", {class:"btn sm", onclick:() => { S.error = null; fetchEvents(); }}, "다시 시도")));
+    return;
   }
-  box.replaceChildren(h("div", {class:"banner"}, kids));
+  box.replaceChildren();
 }
-
-function chip(e, solid){
-  const c = evColor(e);
-  const b = h("button", {class:"chip" + (solid ? " solid" : ""), style:`--c:${c};--t:${textOn(c)}`, title:e.title,
-    onclick: ev => { ev.stopPropagation(); openEditor({mode:"edit", ev:e}); }},
-    (!solid && !e.allDay) ? h("span", {class:"tm"}, hm(e.start)) : null,
-    h("span", {class:"t"}, e.title));
-  return b;
-}
-function newDefault(day, hour = 9){
-  const s = new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(hour), (hour % 1) * 60);
-  return s;
-}
-
 function renderStage(){
-  const stage = document.getElementById("stage");
-  const prevScroll = stage.querySelector(".wbody")?.scrollTop;
-  if (!S.mcp || (S.calsError && !S.cals.length)){
-    stage.replaceChildren(h("div", {class:"empty"}, "일정을 표시하려면 Google 캘린더 연결이 필요해요."));
+  const st = $("#stage");
+  if (!S.be || (S.authNeeded && !S.cals.length)){ st.replaceChildren(connectView()); return; }
+  if (!S.cals.length){
+    st.replaceChildren(S.error
+      ? h("div", {class:"empty"}, h("b", null, "캘린더를 불러오지 못했어요"), h("div", null, errMsg(S.error)),
+          h("div", {class:"acts"}, h("button", {class:"btn pri", onclick:init}, "다시 시도"), h("button", {class:"btn", onclick:disconnect}, "연결 해제")))
+      : h("div", {class:"empty"}, "캘린더를 불러오는 중…"));
     return;
   }
-  if (!S.cals.length){ stage.replaceChildren(h("div", {class:"empty"}, "캘린더를 불러오는 중…")); return; }
-  const list = allEvents();
-  if (S.view === "month") stage.replaceChildren(...monthView(list));
-  else {
-    stage.replaceChildren(...weekView(list));
-    const wb = stage.querySelector(".wbody");
-    wb.scrollTop = prevScroll != null ? prevScroll : 7*HOUR;
-    const body = wb, sb = body.offsetWidth - body.clientWidth;
-    stage.querySelectorAll(".whead,.wallday").forEach(x => x.style.setProperty("--sb", sb + "px"));
-  }
+  const prev = st.querySelector(".gbody")?.scrollTop;
+  if (S.view === "month"){ st.replaceChildren(...monthView(st.clientHeight)); return; }
+  st.replaceChildren(...gridView());
+  const gb = st.querySelector(".gbody");
+  gb.scrollTop = prev ?? initialScroll();
+  const sb = gb.offsetWidth - gb.clientWidth;
+  st.querySelectorAll(".ghead,.gall").forEach(x => x.style.setProperty("--sb", sb + "px"));
+}
+function initialScroll(){
+  const now = new Date(), [a,b] = range();
+  const H = now >= a && now < b ? now.getHours() + now.getMinutes()/60 - 2 : 7.5;
+  return Math.max(0, H * HOUR);
 }
 
-function monthView(list){
-  const first = new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1);
-  const start = addDays(first, -first.getDay());
-  const today = sod(new Date());
-  const head = h("div", {class:"mhead"}, DOW.map((d,i) => h("div", {style:i===0?"color:#d93025":""}, d)));
-  const cells = [];
-  const weeks = monthWeeks();
-  for (let i = 0; i < weeks * 7; i++){
-    const day = addDays(start, i);
-    const evs = eventsOn(day, list);
-    const MAX = 3;
-    cells.push(h("div", {class:"cell" + (day.getMonth() !== first.getMonth() ? " out" : "") + (sameDay(day,today) ? " today" : "") + (day.getDay()===0 ? " sun":""),
-      onclick:() => openEditor({mode:"create", date:newDefault(day)})},
-      h("span", {class:"dn"}, day.getDate()),
-      evs.slice(0, evs.length > MAX ? MAX-1 : MAX).map(e => chip(e, e.allDay)),
-      evs.length > MAX ? h("button", {class:"more", onclick: ev => { ev.stopPropagation(); S.cursor = day; S.view = "week"; store("gcal.view","week"); S.wkey=""; rewatch(); renderAll(); }}, `+${evs.length-(MAX-1)}개 더보기`) : null
-    ));
-  }
-  return [head, h("div", {class:"mgrid", style:`grid-template-rows:repeat(${weeks},minmax(0,1fr))`}, cells)];
+function connectView(){
+  const isFile = location.protocol === "file:";
+  const inp = h("input", {class:"inp bd", placeholder:"1234567890-abc….apps.googleusercontent.com", "aria-label":"OAuth 클라이언트 ID", spellcheck:"false"});
+  inp.value = clientId();
+  const err = h("div", {class:"err", role:"alert"});
+  const go = h("button", {class:"btn pri big", onclick:() => {
+    const v = inp.value.trim();
+    if (!/\.apps\.googleusercontent\.com$/.test(v)){ err.textContent = "OAuth 클라이언트 ID를 넣어 주세요 (….apps.googleusercontent.com 으로 끝나요)."; inp.focus(); return; }
+    store("cal.clientId", v); err.textContent = ""; go.disabled = true; go.textContent = "Google 창에서 로그인해 주세요…";
+    startGoogle().catch(e => { err.textContent = e.message || String(e); }).finally(() => { go.disabled = false; go.textContent = "Google 계정으로 연결"; });
+  }}, "Google 계정으로 연결");
+  if (!isFile) loadGis().catch(() => {});
+  return h("div", {class:"connect"},
+    h("div", {class:"logo"}, icon("cal", 24)),
+    h("h2", null, S.authNeeded ? "Google 캘린더 다시 연결" : "Google 캘린더 연결"),
+    h("div", {class:"note"}, "Google 계정으로 로그인하면 이 브라우저에서 바로 일정을 불러오고 수정해요. 일정 데이터는 서버 없이 Google과 이 브라우저 사이에서만 오가요."),
+    isFile ? h("div", {class:"warn"}, "파일을 직접 연 화면(file://)에서는 Google 로그인이 동작하지 않아요. GitHub Pages 주소나 로컬 서버(http://localhost)로 열어 주세요. 데모는 여기서도 볼 수 있어요.") : null,
+    h("label", null, "OAuth 클라이언트 ID"), inp,
+    h("details", null, h("summary", null, "클라이언트 ID 만드는 법 (처음 한 번, 5분)"),
+      h("ol", null,
+        h("li", null, h("a", {href:"https://console.cloud.google.com/projectcreate", target:"_blank", rel:"noopener"}, "Google Cloud 콘솔"), "에서 프로젝트를 만들어요."),
+        h("li", null, h("a", {href:"https://console.cloud.google.com/apis/library/calendar-json.googleapis.com", target:"_blank", rel:"noopener"}, "Google Calendar API"), "를 '사용 설정'해요."),
+        h("li", null, "OAuth 동의 화면(Google 인증 플랫폼)을 '외부'로 만들고, 테스트 사용자에 내 Google 계정을 추가해요."),
+        h("li", null, "클라이언트 → 클라이언트 만들기 → 유형 '웹 애플리케이션'을 골라요."),
+        h("li", null, "'승인된 JavaScript 원본'에 ", h("code", null, isFile ? "https://<사용자명>.github.io" : location.origin), " 를 추가해요."),
+        h("li", null, "만들어진 클라이언트 ID를 위 칸에 붙여넣어요."))),
+    err, go,
+    h("div", {class:"or"}, "또는"),
+    h("button", {class:"btn big", onclick:startDemo}, "데모 데이터로 둘러보기"));
 }
 
+/* ----- time grid ----- */
+function evCls(e, base){
+  const now = Date.now();
+  return [base, e.draft ? "draft" : "", S.sel === keyOf(e) ? "sel" : "", !e.draft && +e.end < now ? "past" : "",
+    e.selfStatus === "needsAction" ? "needs" : "", e.selfStatus === "tentative" ? "tent" : "", e.selfStatus === "declined" ? "declined" : ""].filter(Boolean).join(" ");
+}
 function layout(segs){
   segs.sort((a,b) => a.s - b.s || b.e - a.e);
   const out = []; let cluster = [], end = 0;
   const flush = () => {
     const cols = [];
-    for (const sg of cluster){
-      let c = cols.findIndex(x => x <= sg.s);
-      if (c < 0){ c = cols.length; cols.push(0); }
-      cols[c] = sg.e; sg.col = c;
-    }
-    cluster.forEach(sg => sg.cols = cols.length);
-    out.push(...cluster); cluster = []; end = 0;
+    for (const sg of cluster){ let c = cols.findIndex(x => x <= sg.s); if (c < 0){ c = cols.length; cols.push(0); } cols[c] = sg.e; sg.col = c; }
+    cluster.forEach(sg => sg.cols = cols.length); out.push(...cluster); cluster = []; end = 0;
   };
-  for (const sg of segs){
-    if (cluster.length && sg.s >= end) flush();
-    cluster.push(sg); end = Math.max(end, sg.e);
-  }
+  for (const sg of segs){ if (cluster.length && sg.s >= end) flush(); cluster.push(sg); end = Math.max(end, sg.e); }
   if (cluster.length) flush();
   return out;
 }
+function packLanes(segs){
+  const lanes = [];
+  for (const s of segs){
+    let l = 0; while (lanes[l] && lanes[l].some(([a,b]) => !(s.c1 < a || s.c0 > b))) l++;
+    (lanes[l] ||= []).push([s.c0, s.c1]); s.lane = l;
+  }
+  return lanes.length;
+}
+function gridView(){
+  const days = viewDays(), n = days.length, t = sod(new Date()), now = new Date();
+  const gw = SET.tz2 ? 112 : 58;
+  const cols = `grid-template-columns:${gw}px repeat(${n},minmax(0,1fr))`;
+  const list = allEvents();
 
-function weekView(list){
-  const [start] = range();
-  const today = sod(new Date());
-  const days = Array.from({length:7}, (_,i) => addDays(start,i));
-  const head = h("div", {class:"whead"}, h("div"), days.map(d =>
-    h("div", {class:"h" + (sameDay(d,today) ? " today":"")}, h("div", {class:"wd", style:d.getDay()===0?"color:#d93025":""}, DOW[d.getDay()]), h("span", {class:"n"}, d.getDate()))));
-  const allday = h("div", {class:"wallday"}, h("div", {class:"g"}, "종일"),
-    days.map(d => h("div", {class:"c", onclick:() => openEditor({mode:"create", date:newDefault(d), allDay:true})},
-      eventsOn(d, list).filter(e => e.allDay).map(e => chip(e, true)))));
-  const gut = h("div", {class:"gut", style:`height:${24*HOUR}px`},
-    Array.from({length:23}, (_,i) => h("span", {style:`top:${(i+1)*HOUR}px`}, `${pad(i+1)}:00`)));
-  const cols = days.map(d => {
-    const d0 = d, d1 = addDays(d,1);
-    const lay = layout(eventsOn(d, list).filter(e => !e.allDay).map(ev => ({
-      s: Math.max(+ev.start, +d0), e: Math.min(Math.max(+ev.end, +ev.start), +d1), ev
-    })));
-    const col = h("div", {class:"col" + (sameDay(d,today) ? " today":""), style:`height:${24*HOUR}px`,
-      onclick: ev => {
-        const r = ev.currentTarget.getBoundingClientRect();
-        const hr = Math.min(23, Math.round(((ev.clientY - r.top) / HOUR) * 2) / 2);
-        openEditor({mode:"create", date:newDefault(d, hr)});
-      }},
-      lay.map(sg => {
-        const top = (sg.s - d0) / 36e5 * HOUR, hgt = Math.max((sg.e - sg.s) / 36e5 * HOUR, 22);
-        const c = evColor(sg.ev);
-        return h("button", {class:"ev", style:`--c:${c};top:${top}px;height:${hgt-2}px;left:calc(${sg.col/sg.cols*100}% + 2px);width:calc(${100/sg.cols}% - 4px)`,
-          title:sg.ev.title, onclick: ev => { ev.stopPropagation(); openEditor({mode:"edit", ev:sg.ev}); }},
-          h("span", {class:"tm"}, `${hm(sg.ev.start)}`), sg.ev.title);
-      }),
-      sameDay(d,today) ? h("div", {class:"now", style:`top:${((Date.now()-d0)/36e5)*HOUR}px`}) : null);
-    return col;
+  const head = h("div", {class:"ghead", style:cols},
+    h("div", {class:"tz", title: SET.tz2 ? `${SET.tz2} · ${TZ}` : TZ}, SET.tz2 ? h("span", null, tzShort(SET.tz2, days[0])) : null, h("span", null, tzShort(TZ, days[0]))),
+    days.map(d => h("div", {class:"d" + (sameDay(d,t) ? " today" : ""), title:"이 날짜를 일 보기로", onclick:() => { S.cursor = d; setView("day"); }},
+      h("div", {class:"w"}, DOW[d.getDay()]), h("span", {class:"n"}, d.getDate()))));
+
+  // all-day row
+  const segs = [];
+  for (const e of list.filter(isAllRow)){
+    let c0 = -1, c1 = -1;
+    days.forEach((d,i) => { if (e.start < addDays(d,1) && e.end > d){ if (c0 < 0) c0 = i; c1 = i; } });
+    if (c0 < 0) continue;
+    segs.push({e, c0, c1, cl: sod(e.start) < days[c0], cr: lastDayOf(e) > days[c1]});
+  }
+  segs.sort((a,b) => (b.c1 - b.c0) - (a.c1 - a.c0) || a.e.start - b.e.start);
+  const lanes = packLanes(segs);
+  const area = h("div", {class:"area", style:`height:${Math.max(30, 6 + lanes*24)}px;background-image:linear-gradient(to right,var(--line) 1px,transparent 1px);background-size:calc(100% / ${n}) 100%`},
+    segs.map(s => {
+      const e = s.e, c = evColor(e);
+      return h("div", {class:evCls(e, "bar solid") + (s.cl ? " cl" : "") + (s.cr ? " cr" : ""), "data-key":keyOf(e), title:tt(e),
+        style:`--c:${c};--tc:${textOn(c)};top:${3 + s.lane*24}px;left:calc(${s.c0/n*100}% + 3px);width:calc(${(s.c1-s.c0+1)/n*100}% - 6px)`},
+        h("span", {class:"tt"}, (!e.allDay ? fmtTs(e.start) + " " : "") + tt(e)));
+    }));
+  const all = h("div", {class:"gall", style:cols}, h("div", {class:"lbl"}, "종일"), area);
+
+  // body
+  const todayIn = days.some(d => sameDay(d, t));
+  const nowMin = now.getHours()*60 + now.getMinutes();
+  const gut = h("div", {class:"gut"},
+    Array.from({length:23}, (_,i) => {
+      const H = i + 1, d0 = new Date(days[0].getFullYear(), days[0].getMonth(), days[0].getDate(), H);
+      return h("div", {class:"hl" + (todayIn && Math.abs(H*60 - nowMin) < 14 ? " hide" : ""), style:`top:${H*HOUR}px`},
+        SET.tz2 ? h("span", {class:"t2"}, hourIn(d0, SET.tz2)) : null, h("span", null, `${ampm(H)} ${H%12||12}시`));
+    }),
+    todayIn ? h("div", {class:"nowl", style:`top:${nowMin/60*HOUR}px`}, fmtT(now).replace(/^(오전|오후) /, "")) : null);
+  const colEls = days.map((d,i) => {
+    const d1 = addDays(d,1);
+    const sg = layout(list.filter(e => !isAllRow(e) && e.start < d1 && e.end > d).map(e => ({s:Math.max(+e.start, +d), e:Math.min(+e.end, +d1), ev:e})));
+    return h("div", {class:"gcol" + (sameDay(d,t) ? " today" : "") + (isWeekend(d) ? " wkend" : ""), "data-i":i},
+      sg.map(x => timedEl(x, d)),
+      sameDay(d,t) ? h("div", {class:"now", style:`top:${nowMin/60*HOUR}px`}) : null);
   });
-  const body = h("div", {class:"wbody", style:`--hh:${HOUR}px`}, gut, cols);
-  return [head, allday, body];
+  return [head, all, h("div", {class:"gbody", style:cols}, gut, colEls)];
+}
+function timedEl(sg, d0){
+  const e = sg.ev, c = evColor(e);
+  const top = (sg.s - d0) / 36e5 * HOUR, hgt = Math.max((sg.e - sg.s) / 36e5 * HOUR, 18);
+  const short = hgt < 36;
+  const meta = `${fmtT(e.start)} – ${fmtT(e.end)}` + (e.location ? ` · ${e.location}` : "");
+  return h("div", {class:evCls(e, "ev") + (short ? " sh" : ""), "data-key":keyOf(e), title:`${tt(e)}\n${meta}`,
+    style:`--c:${c};--tc:${textOn(c)};top:${top}px;height:${hgt-2}px;left:calc(${sg.col/sg.cols*100}% + 1px);width:calc(${100/sg.cols}% - 3px)`},
+    short ? [h("span", {class:"t"}, tt(e)), h("span", {class:"m"}, fmtT(e.start))] : [h("div", {class:"t"}, tt(e)), h("div", {class:"m"}, meta)],
+    canEdit(e) && sg.e === +e.end ? h("div", {class:"rz"}) : null);
 }
 
-/* ---------- editor ---------- */
-let modalEsc;
-function closeModal(){
-  document.querySelectorAll(".overlay").forEach(o => o.remove());
-  document.removeEventListener("keydown", modalEsc);
+/* ----- month ----- */
+function monthView(stageH){
+  const {first, start, weeks} = monthInfo(), t = sod(new Date());
+  const rowH = ((stageH || 600) - 30) / weeks;
+  const maxL = Math.max(1, Math.floor((rowH - 30) / 22));
+  const list = allEvents();
+  const head = h("div", {class:"mhead"}, Array.from({length:7}, (_,i) => h("div", null, DOW[(SET.weekStart + i) % 7])));
+  const rows = [];
+  for (let w = 0; w < weeks; w++){
+    const ws = addDays(start, w*7), we = addDays(ws, 7);
+    const cells = Array.from({length:7}, (_,i) => {
+      const d = addDays(ws, i);
+      return h("div", {class:"mcell" + (d.getMonth() !== first.getMonth() ? " out" : "") + (sameDay(d,t) ? " today" : "") + (isWeekend(d) ? " wkend" : ""), "data-date":ymd(d)},
+        h("span", {class:"n"}, d.getDate() === 1 ? `${d.getMonth()+1}월 1일` : d.getDate()));
+    });
+    const segs = [];
+    for (const e of list){
+      if (!(e.start < we && e.end > ws)) continue;
+      const sd = sod(e.start), ld = lastDayOf(e);
+      const c0 = Math.max(0, dayDiff(sd, ws)), c1 = Math.min(6, dayDiff(ld, ws));
+      if (c1 < c0) continue;
+      segs.push({e, c0, c1, bar: e.allDay || dayDiff(ld, sd) >= 1, cl: sd < ws, cr: ld >= we});
+    }
+    segs.sort((a,b) => (b.bar - a.bar) || ((b.c1-b.c0) - (a.c1-a.c0)) || (a.e.start - b.e.start) || tt(a.e).localeCompare(tt(b.e)));
+    packLanes(segs);
+    const count = Array(7).fill(0); segs.forEach(s => { for (let i = s.c0; i <= s.c1; i++) count[i]++; });
+    const limit = i => count[i] > maxL ? maxL - 1 : maxL;
+    const hidden = Array(7).fill(0), els = [];
+    for (const s of segs){
+      let ok = true; for (let i = s.c0; i <= s.c1; i++) if (s.lane >= limit(i)) ok = false;
+      if (!ok){ for (let i = s.c0; i <= s.c1; i++) hidden[i]++; continue; }
+      els.push(monthEl(s));
+    }
+    hidden.forEach((k,i) => { if (k) els.push(h("button", {class:"mmore", style:`top:${28 + limit(i)*22}px;left:calc(${i/7*100}% + 3px);width:calc(${100/7}% - 6px)`,
+      onclick: ev => { ev.stopPropagation(); dayPopover(addDays(ws, i), ev.currentTarget); }}, `+${k}개`)); });
+    rows.push(h("div", {class:"mweek", "data-start":ymd(ws)}, cells, els));
+  }
+  return [head, h("div", {class:"mgrid", style:`grid-template-rows:repeat(${weeks},minmax(0,1fr))`}, rows)];
 }
-function openEditor({mode, ev, date, allDay}){
-  closeModal();
-  const editing = mode === "edit";
-  const canWrite = !editing || writable(ev.calId);
-  const sd = editing ? ev.start : date;
-  const ed = editing ? ev.end : new Date(+date + 36e5);
-  const isAll = editing ? ev.allDay : !!allDay;
-  const lastCal = load("gcal.lastCal", null);
-  const primary = S.cals.find(c => c.id === c.name && !/#/.test(c.id))?.id || S.cals.find(c => writable(c.id))?.id;
-  const defCal = editing ? ev.calId : ([lastCal, primary].find(id => id && calById(id) && writable(id)) || primary);
+function monthEl(s){
+  const e = s.e, c = evColor(e);
+  const st = `--c:${c};--tc:${textOn(c)};top:${28 + s.lane*22}px;left:calc(${s.c0/7*100}% + 3px);width:calc(${(s.c1-s.c0+1)/7*100}% - 6px)`;
+  if (s.bar) return h("div", {class:evCls(e, "bar solid") + (s.cl ? " cl" : "") + (s.cr ? " cr" : ""), style:st, "data-key":keyOf(e), title:tt(e)},
+    h("span", {class:"tt"}, (!e.allDay ? fmtTs(e.start) + " " : "") + tt(e)));
+  return h("div", {class:evCls(e, "bar dt"), style:st, "data-key":keyOf(e), title:`${tt(e)} · ${fmtT(e.start)} – ${fmtT(e.end)}`},
+    h("span", {class:"d"}), h("span", {class:"tm"}, fmtTs(e.start)), h("span", {class:"tt"}, tt(e)));
+}
+function dayPopover(d, anchor){
+  const r = anchor.getBoundingClientRect(), d1 = addDays(d,1);
+  const evs = allEvents().filter(e => e.start < d1 && e.end > d).sort(cmpEv);
+  const m = modal([h("div", {class:"ph2"}, fmtD(d)),
+    evs.map(e => { const c = evColor(e); return h("button", {class:"bar " + (e.allDay ? "solid" : "dt"), style:`--c:${c};--tc:${textOn(c)}`, onclick:() => { m.close(); openEdit(e); }},
+      e.allDay ? null : h("span", {class:"d"}), h("span", {class:"tm"}, e.allDay ? "종일" : fmtTs(e.start)), h("span", {class:"tt"}, tt(e))); })],
+    {cls:"pop", ovCls:"clear"});
+  const box = m.box;
+  box.style.left = Math.max(8, Math.min(r.left - 20, innerWidth - 250)) + "px";
+  box.style.top = Math.max(8, Math.min(r.top - 60, innerHeight - box.offsetHeight - 10)) + "px";
+}
 
-  const title = h("input", {type:"text", id:"f-title", placeholder:"제목", value: editing ? ev.title : "", disabled: !canWrite || null});
-  const calSel = h("select", {id:"f-cal", disabled: editing || null},
-    S.cals.filter(c => editing ? c.id === ev.calId : writable(c.id)).map(c => h("option", {value:c.id, selected: c.id === defCal || null}, c.name)));
-  const allChk = h("input", {type:"checkbox", id:"f-all", disabled: !canWrite || null}); allChk.checked = isAll;
-  const sDate = h("input", {type:"date", value:ymd(sd), disabled: !canWrite || null});
-  const sTime = h("input", {type:"time", value:hm(sd), disabled: !canWrite || null});
-  const lastDay = isAll ? addDays(ed,-1) : ed;
-  const eDate = h("input", {type:"date", value:ymd(lastDay < sd ? sd : lastDay), disabled: !canWrite || null});
-  const eTime = h("input", {type:"time", value:hm(ed), disabled: !canWrite || null});
-  const loc = h("input", {type:"text", id:"f-loc", placeholder:"장소", value: editing ? ev.location : "", disabled: !canWrite || null});
-  const desc = h("textarea", {id:"f-desc", placeholder:"설명", disabled: !canWrite || null}); desc.value = editing ? ev.description : "";
-  const err = h("div", {class:"err", role:"alert"});
-  const sTimeF = h("div", {class:"field"}, h("label", null, "시작 시간"), sTime);
-  const eTimeF = h("div", {class:"field"}, h("label", null, "종료 시간"), eTime);
-  const syncAll = () => { sTimeF.hidden = eTimeF.hidden = allChk.checked; };
-  allChk.addEventListener("change", syncAll); syncAll();
-
-  // keep end after start when start moves
-  let prevStart = +new Date(`${sDate.value}T${sTime.value || "00:00"}`);
-  const onStart = () => {
-    const ns = +new Date(`${sDate.value}T${sTime.value || "00:00"}`);
-    if (isNaN(ns)) return;
-    const ne = +new Date(`${eDate.value}T${eTime.value || "00:00"}`);
-    if (!isNaN(ne)){ const d = new Date(ne + (ns - prevStart)); eDate.value = ymd(d); eTime.value = hm(d); }
-    prevStart = ns;
+/* ================= pointer interactions ================= */
+function drag(e, {move, up, threshold = 4}){
+  const x0 = e.clientX, y0 = e.clientY; let active = false;
+  const mm = ev => {
+    if (!active){
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < threshold) return;
+      active = true; S.dragging = true; document.body.classList.add("dragging");
+    }
+    move(ev); autoscroll(ev);
   };
-  sDate.addEventListener("change", onStart); sTime.addEventListener("change", onStart);
+  const uu = ev => {
+    document.removeEventListener("pointermove", mm); document.removeEventListener("pointerup", uu); document.removeEventListener("pointercancel", uu);
+    const was = S.dragging; S.dragging = false; document.body.classList.remove("dragging");
+    up(ev, active, ev.type === "pointercancel");
+    if (was && S.needRender){ S.needRender = false; renderAll(); }
+  };
+  document.addEventListener("pointermove", mm); document.addEventListener("pointerup", uu); document.addEventListener("pointercancel", uu);
+}
+function autoscroll(ev){
+  const gb = $(".gbody"); if (!gb) return;
+  const r = gb.getBoundingClientRect();
+  if (ev.clientY < r.top + 28) gb.scrollTop -= 14; else if (ev.clientY > r.bottom - 28) gb.scrollTop += 14;
+}
+function gridPos(ev){
+  const cols = [...document.querySelectorAll(".gcol")];
+  let i = cols.findIndex(c => { const r = c.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX < r.right; });
+  if (i < 0) i = ev.clientX < cols[0].getBoundingClientRect().left ? 0 : cols.length - 1;
+  const r = cols[i].getBoundingClientRect();
+  return {i, col: cols[i], mins: clamp((ev.clientY - r.top) / HOUR * 60, -1440, 2880)};
+}
+function monthDateAt(ev){
+  const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".mweek"); if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return addDays(parseYMD(el.dataset.start), clamp(Math.floor((ev.clientX - r.left) / (r.width / 7)), 0, 6));
+}
+function hiRange(a, b){ document.querySelectorAll(".mcell").forEach(c => c.classList.toggle("rng", !!a && c.dataset.date >= a && c.dataset.date <= b)); }
+function setMeta(el, s, e){
+  const m = el.querySelector(".m"); if (!m) return;
+  m.textContent = el.classList.contains("sh") ? fmtT(s) : `${fmtT(s)} – ${fmtT(e)}`;
+}
 
-  const initTimes = [isAll, sDate.value, sTime.value, eDate.value, eTime.value].join("|");
-  const saveBtn = h("button", {class:"btn primary", onclick:save}, editing ? "저장" : "만들기");
-  const delBtn = h("button", {class:"btn danger", onclick:askDelete}, "삭제");
-  const actions = h("div", {class:"actions"});
-  const setActions = kids => actions.replaceChildren(...kids);
-  const cancelBtn = h("button", {class:"btn", onclick:closeModal}, canWrite ? "취소" : "닫기");
-  setActions(canWrite ? [saveBtn, editing ? delBtn : null, h("span", {class:"spacer"}), cancelBtn].filter(Boolean) : [cancelBtn]);
-
-  function askDelete(){
-    err.textContent = "";
-    setActions([
-      h("span", {class:"err"}, "정말 삭제할까요?"),
-      h("button", {class:"btn danger", onclick:doDelete}, "삭제"),
-      h("button", {class:"btn", onclick:() => setActions([saveBtn, delBtn, h("span", {class:"spacer"}), cancelBtn])}, "취소")
-    ]);
-  }
-  async function doDelete(){
-    setActions([h("span", {class:"note"}, "삭제 중…")]);
-    try {
-      await S.mcp.callTool(SERVER, "delete_event", {calendarId:ev.calId, eventId:ev.id});
-      closeModal(); toast("삭제했어요"); refresh();
-    } catch(e){ setActions([saveBtn, delBtn, h("span", {class:"spacer"}), cancelBtn]); err.textContent = writeErr(e); }
-  }
-  async function save(){
-    err.textContent = "";
-    const summary = title.value.trim();
-    if (!summary){ err.textContent = "제목을 입력해 주세요."; title.focus(); return; }
-    let startTime, endTime;
-    const all = allChk.checked;
-    if (!sDate.value || !eDate.value){ err.textContent = "날짜를 입력해 주세요."; return; }
-    if (all){
-      if (eDate.value < sDate.value){ err.textContent = "종료일이 시작일보다 빠를 수 없어요."; return; }
-      startTime = `${sDate.value}T00:00:00`;
-      endTime = `${ymd(addDays(parseYMD(eDate.value),1))}T00:00:00`;
-    } else {
-      if (!sTime.value || !eTime.value){ err.textContent = "시간을 입력해 주세요."; return; }
-      startTime = `${sDate.value}T${sTime.value}:00`; endTime = `${eDate.value}T${eTime.value}:00`;
-      if (endTime <= startTime){ err.textContent = "종료 시간이 시작 시간보다 늦어야 해요."; return; }
+function onStageDown(e){
+  if (e.button !== 0 || !S.be || !S.cals.length) return;
+  if (e.target.closest(".mmore,.connect,.empty,button,a,input")) return;
+  const evEl = e.target.closest("[data-key]");
+  if (evEl){ const ev = findEv(evEl.dataset.key); if (ev) startEvDrag(e, ev, evEl, !!e.target.closest(".rz")); return; }
+  const touch = e.pointerType === "touch";
+  if (S.panel && !touch){ e.preventDefault(); closePanel(); return; }
+  if (S.sel){ S.sel = null; }
+  const gcol = e.target.closest(".gcol");
+  if (gcol) return startCreateGrid(e, gcol, touch);
+  const area = e.target.closest(".gall .area");
+  if (area) return startCreateAll(e, area, touch);
+  if (e.target.closest(".mweek")) return startCreateMonth(e, touch);
+}
+function startCreateGrid(e, col, touch){
+  const days = viewDays(), d = days[+col.dataset.i];
+  const r = col.getBoundingClientRect(), m0 = Math.floor((e.clientY - r.top) / HOUR * 60 / SNAP) * SNAP;
+  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (S.panel) closePanel(); else openCreate({start:atMin(d, m0), end:atMin(d, m0 + SET.dur), allDay:false}); } }}); return; }
+  e.preventDefault();
+  let a = m0, b = m0 + SNAP, ghost = null;
+  const c = calColor(defaultCalId());
+  drag(e, {
+    move(ev){
+      const r2 = col.getBoundingClientRect(), m = clamp(snap((ev.clientY - r2.top) / HOUR * 60), 0, 1440);
+      if (m <= m0){ a = m; b = m0 + SNAP; } else { a = m0; b = Math.max(m, m0 + SNAP); }
+      if (!ghost){ ghost = h("div", {class:"ev draft ghost"}); col.append(ghost); }
+      ghost.style.cssText = `--c:${c};top:${a/60*HOUR}px;height:${(b-a)/60*HOUR - 2}px;left:1px;width:calc(100% - 3px)`;
+      ghost.textContent = `${fmtT(atMin(d,a))} – ${fmtT(atMin(d,b))}`;
+    },
+    up(_, moved, cancel){
+      if (ghost) ghost.remove(); if (cancel) return;
+      if (moved) openCreate({start:atMin(d,a), end:atMin(d,b), allDay:false});
+      else openCreate({start:atMin(d,m0), end:atMin(d, m0 + SET.dur), allDay:false});
     }
-    saveBtn.disabled = true; saveBtn.textContent = "저장 중…";
-    try {
-      if (editing){
-        const input = {calendarId:ev.calId, eventId:ev.id, summary};
-        // send times only when the user changed them, so an edit of the title never shifts the event
-        if ([all, sDate.value, sTime.value, eDate.value, eTime.value].join("|") !== initTimes){
-          input.startTime = startTime; input.endTime = endTime;
-          if (all) input.allDay = true; else if (ev.allDay) input.allDay = false;
-        }
-        if (loc.value !== ev.location) input.location = loc.value;
-        if (desc.value !== ev.description) input.description = desc.value;
-        await S.mcp.callTool(SERVER, "update_event", input);
+  });
+}
+function startCreateAll(e, area, touch){
+  const days = viewDays(), n = days.length;
+  const idx = ev => { const r = area.getBoundingClientRect(); return clamp(Math.floor((ev.clientX - r.left) / (r.width / n)), 0, n-1); };
+  const i0 = idx(e); let i1 = i0, ghost = null;
+  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (S.panel) closePanel(); else openCreate({start:days[i0], end:addDays(days[i0],1), allDay:true}); } }}); return; }
+  e.preventDefault();
+  const c = calColor(defaultCalId());
+  drag(e, {threshold:2,
+    move(ev){ i1 = idx(ev); const a = Math.min(i0,i1), b = Math.max(i0,i1);
+      if (!ghost){ ghost = h("div", {class:"bar solid draft ghost"}, "새 일정"); area.append(ghost); }
+      ghost.style.cssText = `--c:${c};top:3px;height:22px;left:calc(${a/n*100}% + 3px);width:calc(${(b-a+1)/n*100}% - 6px)`; },
+    up(_, moved, cancel){ if (ghost) ghost.remove(); if (cancel) return; const a = Math.min(i0,i1), b = Math.max(i0,i1); openCreate({start:days[a], end:addDays(days[b],1), allDay:true}); }});
+}
+function startCreateMonth(e, touch){
+  const d0 = monthDateAt(e); if (!d0) return;
+  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (S.panel) closePanel(); else openCreate({start:d0, end:addDays(d0,1), allDay:true}); } }}); return; }
+  e.preventDefault();
+  let d1 = d0; hiRange(ymd(d0), ymd(d0));
+  drag(e, {threshold:0,
+    move(ev){ const d = monthDateAt(ev); if (d){ d1 = d; const [a,b] = d0 <= d1 ? [d0,d1] : [d1,d0]; hiRange(ymd(a), ymd(b)); } },
+    up(_, moved, cancel){ hiRange(null); if (cancel) return; const [a,b] = d0 <= d1 ? [d0,d1] : [d1,d0]; openCreate({start:a, end:addDays(b,1), allDay:true}); }});
+}
+function startEvDrag(e, ev, el, resize){
+  e.preventDefault();
+  if (!canEdit(ev) || e.pointerType === "touch" && !ev.draft && S.sel !== keyOf(ev)){
+    drag(e, {threshold:6, move(){}, up(_, moved, cancel){ if (!moved && !cancel) select(ev); }});
+    return;
+  }
+  if (el.closest(".gcol")) return dragTimed(e, ev, el, resize);
+  if (el.closest(".gall")) return dragAllday(e, ev, el);
+  return dragMonth(e, ev, el);
+}
+function dragTimed(e, ev, el, resize){
+  const days = viewDays(), col0 = el.closest(".gcol"), i0 = +col0.dataset.i, day0 = days[i0];
+  const pm0 = (e.clientY - col0.getBoundingClientRect().top) / HOUR * 60;
+  const dur = (ev.end - ev.start) / 6e4, sMin = (ev.start - day0) / 6e4;
+  let ns = ev.start, ne = ev.end;
+  drag(e, {
+    move(p){
+      if (resize){
+        const m = snap((p.clientY - col0.getBoundingClientRect().top) / HOUR * 60);
+        ne = new Date(Math.max(+ev.start + SNAP*6e4, +atMin(day0, m)));
+        el.style.height = Math.max(((ne - Math.max(+ev.start, +day0)) / 36e5 * HOUR) - 2, 16) + "px";
+        el.classList.add("drag"); setMeta(el, ev.start, ne);
       } else {
-        const input = {calendarId:calSel.value, summary, startTime, endTime};
-        if (all) input.allDay = true;
-        if (loc.value.trim()) input.location = loc.value.trim();
-        if (desc.value.trim()) input.description = desc.value.trim();
-        await S.mcp.callTool(SERVER, "create_event", input);
-        store("gcal.lastCal", calSel.value);
+        const {i, mins, col} = gridPos(p);
+        const sm = snap(sMin + (mins - pm0));
+        ns = atMin(days[i], sm); ne = addMin(ns, dur);
+        if (el.parentElement !== col) col.append(el);
+        el.classList.add("drag");
+        el.style.left = "1px"; el.style.width = "calc(100% - 3px)";
+        el.style.top = (sm / 60 * HOUR) + "px"; el.style.height = Math.max(dur / 60 * HOUR, 18) - 2 + "px";
+        setMeta(el, ns, ne);
       }
-      closeModal(); toast(editing ? "수정했어요" : "일정을 만들었어요"); refresh();
-    } catch(e){
-      saveBtn.disabled = false; saveBtn.textContent = editing ? "저장" : "만들기";
-      err.textContent = writeErr(e);
+    },
+    up(_, moved, cancel){
+      if (cancel){ renderStage(); return; }
+      if (!moved){ select(ev); return; }
+      if (+ns === +ev.start && +ne === +ev.end){ renderStage(); return; }
+      commitTimes(ev, {start:ns, end:ne});
     }
+  });
+}
+function dragAllday(e, ev, el){
+  const area = el.closest(".area"), days = viewDays(), n = days.length;
+  const idx = p => { const r = area.getBoundingClientRect(); return clamp(Math.floor((p.clientX - r.left) / (r.width / n)), 0, n-1); };
+  const i0 = idx(e); let di = 0;
+  drag(e, {
+    move(p){ const i = idx(p); di = dayDiff(days[i], days[i0]); el.classList.add("drag"); el.style.opacity = ".9"; el.style.transform = `translateX(${(i - i0) * area.getBoundingClientRect().width / n}px)`; },
+    up(_, moved, cancel){
+      if (cancel){ renderStage(); return; }
+      if (!moved){ select(ev); return; }
+      if (!di){ renderStage(); return; }
+      commitTimes(ev, {start:addDays(ev.start, di), end:addDays(ev.end, di)});
+    }
+  });
+}
+function dragMonth(e, ev, el){
+  const d0 = monthDateAt(e); if (!d0) return;
+  let d1 = d0; const span = dayDiff(lastDayOf(ev), sod(ev.start));
+  drag(e, {
+    move(p){ const d = monthDateAt(p); if (d) d1 = d; const a = addDays(sod(ev.start), dayDiff(d1, d0)); hiRange(ymd(a), ymd(addDays(a, span))); el.classList.add("drag"); },
+    up(_, moved, cancel){
+      hiRange(null); el.classList.remove("drag");
+      if (cancel) return;
+      if (!moved){ select(ev); return; }
+      const di = dayDiff(d1, d0); if (!di) return;
+      commitTimes(ev, {start:addDays(ev.start, di), end:addDays(ev.end, di)});
+    }
+  });
+}
+function select(ev){ if (ev.draft) return; openEdit(ev); }
+function commitTimes(ev, ch){
+  if (ev.draft){
+    Object.assign(S.draft, ch);
+    if (S.panel && S.panel.mode === "create"){ Object.assign(S.panel.f, {start:S.draft.start, end:S.draft.end}); buildPanel(); }
+    renderStage(); return;
+  }
+  applyChange(ev, ch);
+}
+
+/* ================= mutations ================= */
+async function applyChange(ev, ch){
+  let scope = "one";
+  if (ev.recurring && S.be.caps.recurringAll && !("calId" in ch)){
+    scope = await choose("반복 일정 변경", "이 변경을 어디에 적용할까요?", [["이 일정만", "one", "pri"], ["모든 반복 일정", "all"]]);
+    if (!scope){ renderStage(); return false; }
+  }
+  let notify = false;
+  const notable = ["title","start","end","allDay","location","attendees","calId"].some(k => k in ch);
+  const addsGuests = ch.attendees && ch.attendees.some(em => !ev.attendees.some(a => a.email.toLowerCase() === em.toLowerCase()));
+  if (S.be.caps.guests && ev.organizerSelf && ((hasGuests(ev) && notable) || addsGuests)){
+    const r = await choose(hasGuests(ev) ? "참석자에게 알릴까요?" : "초대 이메일을 보낼까요?",
+      hasGuests(ev) ? "변경 내용을 참석자에게 이메일로 알릴 수 있어요." : "새로 추가한 참석자에게 Google이 초대 메일을 보내요.",
+      [["보내기", 1, "pri"], ["보내지 않기", 2]]);
+    if (!r){ renderStage(); return false; }
+    notify = r === 1;
+  }
+  return doUpdate(ev, ch, {scope, notify});
+}
+function localPatch(ev, ch){
+  const p = {}; for (const k of UNDO_KEYS) if (k in ch) p[k] = ch[k];
+  if (ch.attendees) p.attendees = ch.attendees.map(em => ev.attendees.find(a => a.email.toLowerCase() === em.toLowerCase()) || {email:em, name:"", status:"needsAction"});
+  return p;
+}
+async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false} = {}){
+  const before = {}; for (const k of UNDO_KEYS) if (k in ch) before[k] = ev[k] ?? "";
+  const moving = ch.calId && ch.calId !== ev.calId;
+  if (moving) before.calId = ev.calId;
+  const p = localPatch(ev, ch);
+  const after = Object.assign({}, ev, p, moving ? {calId: ch.calId} : {});
+  if (scope === "one"){ if (moving){ localRemove(ev); localAdd(after); } else localReplace(ev, p); }
+  if (S.sel === keyOf(ev)) S.sel = keyOf(after);
+  renderAll();
+  try { await mutate(() => S.be.update(ev, ch, {scope, notify})); }
+  catch(err){
+    if (scope === "one"){ if (moving){ localRemove(after); localAdd(ev); } else localPut(ev.calId, ev.id, ev); }
+    renderAll(); failToast(err); return false;
+  }
+  if (isUndo){ toast("되돌렸어요"); return true; }
+  const undo = Object.keys(before).length ? () => doUpdate(after, before, {scope, notify, isUndo:true}) : null;
+  offerUndo(scope === "all" ? "모든 반복 일정을 변경했어요" : moving ? `'${calById(ch.calId)?.name || ""}'(으)로 옮겼어요` : "변경했어요", undo);
+  return true;
+}
+async function doCreate(calId, f, {isUndo = false} = {}){
+  const tmp = {id:"__tmp" + rid(), calId, title:f.title, allDay:f.allDay, start:f.start, end:f.end, location:f.location || "", description:f.description || "",
+    colorId:f.colorId || "", link:"", attendees:(f.attendees || []).map(em => ({email:em, name:"", status:"needsAction"})), selfStatus:"", organizerSelf:true,
+    guestsCanModify:false, recurring:!!f.recurrence, recurringEventId:"", meet:"", transparent:false, raw:{}};
+  localAdd(tmp); renderAll();
+  let raw;
+  try { raw = await mutate(() => S.be.create(calId, f)); }
+  catch(err){ localRemove(tmp); renderAll(); failToast(err); return null; }
+  localRemove(tmp);
+  const real = raw && raw.id ? norm(raw, calId) : null;
+  if (real) localAdd(real);
+  renderAll();
+  if (isUndo){ toast("되돌렸어요"); return real; }
+  offerUndo(f.recurrence ? "반복 일정을 만들었어요" : "일정을 만들었어요", real && !f.recurrence ? () => removeQuiet(real) : null);
+  return real;
+}
+async function removeQuiet(ev){
+  localRemove(ev); renderAll();
+  try { await mutate(() => S.be.remove(ev, {scope:"one", notify:false})); toast("되돌렸어요"); }
+  catch(err){ localAdd(ev); renderAll(); failToast(err); }
+}
+async function deleteEvent(ev){
+  if (!ev || ev.draft || !canEdit(ev)) return;
+  let scope = "one";
+  if (ev.recurring && S.be.caps.recurringAll){
+    scope = await choose("반복 일정 삭제", `'${tt(ev)}' 일정을 삭제해요.`, [["이 일정만", "one", "dan"], ["모든 반복 일정", "all", "dan"]]);
+    if (!scope) return;
+  }
+  let notify = false;
+  if (hasGuests(ev) && ev.organizerSelf && S.be.caps.guests){
+    const r = await choose("참석자에게 취소를 알릴까요?", "참석자의 캘린더에서도 일정이 취소돼요.", [["알리고 삭제", 1, "dan"], ["알리지 않고 삭제", 2]]);
+    if (!r) return; notify = r === 1;
+  }
+  closePanel(true);
+  const snapshot = new Map([...S.events].map(([k,v]) => [k, v.slice()]));
+  if (scope === "one") localRemove(ev);
+  else for (const [k,v] of S.events) S.events.set(k, v.filter(x => x.recurringEventId !== ev.recurringEventId));
+  S.sel = null; renderAll();
+  try { await mutate(() => S.be.remove(ev, {scope, notify})); }
+  catch(err){ S.events = snapshot; renderAll(); failToast(err); return; }
+  const canUndo = scope === "one" && !ev.recurring && !hasGuests(ev);
+  offerUndo(scope === "all" ? "반복 일정을 모두 삭제했어요" : "삭제했어요", canUndo ? () => doCreate(ev.calId,
+    {title:ev.title, allDay:ev.allDay, start:ev.start, end:ev.end, location:ev.location, description:ev.description, colorId:ev.colorId}, {isUndo:true}) : null);
+}
+async function rsvp(ev, status){
+  const prev = ev.selfStatus;
+  localReplace(ev, {selfStatus: status}); if (S.panel && S.panel.ev === ev) ev.selfStatus = status;
+  renderAll();
+  try { await mutate(() => S.be.rsvp(ev, status)); toast({accepted:"참석한다고 응답했어요", tentative:"미정으로 응답했어요", declined:"불참한다고 응답했어요"}[status]); }
+  catch(err){ localReplace(ev, {selfStatus: prev}); renderAll(); failToast(err); }
+}
+function offerUndo(msg, fn){
+  if (!fn){ toast(msg); return; }
+  S.undo.push(fn); if (S.undo.length > 30) S.undo.shift();
+  toast(msg, {label:"실행 취소", run:() => { const i = S.undo.lastIndexOf(fn); if (i >= 0) S.undo.splice(i, 1); fn(); }});
+}
+function doUndo(){ const fn = S.undo.pop(); if (fn) fn(); else toast("되돌릴 작업이 없어요"); }
+
+/* ================= panel ================= */
+function quickCreate(){
+  if (!defaultCalId()){ toast("쓰기 권한이 있는 캘린더가 없어요"); return; }
+  const now = new Date(), [a,b] = range();
+  let s;
+  if (now >= a && now < b){ s = new Date(now); s.setMinutes(Math.ceil((s.getMinutes() + 1) / 30) * 30, 0, 0); }
+  else { s = new Date(S.view === "month" ? new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1) : viewDays()[0]); s.setHours(9, 0, 0, 0); }
+  openCreate({start:s, end:addMin(s, SET.dur), allDay:false});
+  requestAnimationFrame(() => document.querySelector(".ev.draft")?.scrollIntoView({block:"center", behavior:"smooth"}));
+}
+function openCreate(t){
+  if (S.panel) closePanel();
+  const calId = defaultCalId();
+  if (!calId){ toast("쓰기 권한이 있는 캘린더가 없어요"); return; }
+  S.draft = {id:"__draft", calId, draft:true, title:"", allDay:t.allDay, start:t.start, end:t.end, location:"", description:"", colorId:"",
+    link:"", attendees:[], selfStatus:"", organizerSelf:true, guestsCanModify:false, recurring:false, recurringEventId:"", meet:"", transparent:false, raw:{}};
+  S.sel = keyOf(S.draft);
+  openPanel("create", S.draft);
+  renderStage();
+}
+function openEdit(ev){
+  if (S.panel){ if (S.panel.key === keyOf(ev)) return; closePanel(); }
+  S.sel = keyOf(ev);
+  openPanel("edit", ev);
+  renderStage();
+}
+function reveal(e){
+  const d = sod(e.start), [a,b] = range();
+  if (!(e.start < b && e.end > a)){ S.cursor = d; afterNav(); }
+  openEdit(e);
+  requestAnimationFrame(() => document.querySelector(`[data-key="${CSS.escape(keyOf(e))}"]`)?.scrollIntoView({block:"center", behavior:"smooth"}));
+}
+function openPanel(mode, ev){
+  const ro = mode === "edit" && !canEdit(ev);
+  const desc = htmlToText(ev.description);
+  S.panel = {mode, ev, key:keyOf(ev), ro, dirty:false, descOrig:desc,
+    f:{title:ev.title, calId:ev.calId, allDay:ev.allDay, start:ev.start, end:ev.end, location:ev.location, description:desc, colorId:ev.colorId || "",
+       guests:ev.attendees.map(a => Object.assign({}, a)), meet:false, recurrence:""}};
+  buildPanel();
+}
+function closePanel(discard){
+  const P = S.panel; if (!P) return;
+  if (!discard && !P.ro){
+    if (P.mode === "create" && P.f.title.trim()){ panelSave(); return; }
+    if (P.mode === "edit" && P.dirty){ panelSave(); return; }
+  }
+  S.panel = null; S.draft = null; S.sel = null;
+  const pane = $("#panel"); pane.classList.remove("open"); pane.replaceChildren();
+  renderStage();
+}
+function prow(ic, ...kids){ return h("div", {class:"prow"}, h("span", {class:"ic"}, icon(ic)), h("div", {class:"pc"}, ...kids)); }
+function recurOpts(d){
+  return [["", "반복 안 함"], ["RRULE:FREQ=DAILY", "매일"], ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "평일마다 (월–금)"],
+    ["RRULE:FREQ=WEEKLY", `매주 ${DOW[d.getDay()]}요일`], ["RRULE:FREQ=MONTHLY", `매월 ${d.getDate()}일`], ["RRULE:FREQ=YEARLY", `매년 ${d.getMonth()+1}월 ${d.getDate()}일`]];
+}
+function buildPanel(){
+  const P = S.panel; if (!P) return;
+  const f = P.f, ev = P.ev, caps = S.be.caps, ro = P.ro, creating = P.mode === "create";
+  const err = h("div", {class:"err", role:"alert"}); P.errEl = err;
+  const saveBtn = h("button", {class:"btn pri", title:`${MOD}+Enter`, onclick:() => panelSave()}, creating ? "만들기" : "저장");
+  saveBtn.disabled = !creating && !P.dirty;
+  const curColor = () => (f.colorId && EVCOL[f.colorId]) ? EVCOL[f.colorId][1] : calColor(f.calId);
+  const dot = h("span", {class:"cdot", style:`--c:${curColor()}`});
+  const calName = h("span", {class:"pcal ell"}, calById(f.calId)?.name || "");
+  const touch = (stage = true) => {
+    P.dirty = true; saveBtn.disabled = false; err.textContent = "";
+    dot.style.setProperty("--c", curColor()); calName.textContent = calById(f.calId)?.name || "";
+    if (creating && S.draft){
+      Object.assign(S.draft, {title:f.title, calId:f.calId, allDay:f.allDay, start:f.start, end:f.end, colorId:f.colorId});
+      P.key = S.sel = keyOf(S.draft); if (stage) renderStage();
+    }
+  };
+  const head = h("div", {class:"ph"}, dot, calName, h("span", {class:"sp"}),
+    !creating && /^https:\/\//.test(ev.link) ? h("a", {class:"ib", href:ev.link, target:"_blank", rel:"noopener", title:"Google 캘린더에서 열기", "aria-label":"Google 캘린더에서 열기"}, icon("ext")) : null,
+    !creating && canEdit(ev) ? h("button", {class:"ib", title:"삭제 (Delete)", "aria-label":"삭제", onclick:() => deleteEvent(ev)}, icon("trash")) : null,
+    h("button", {class:"ib", title:"닫기 (Esc)", "aria-label":"닫기", onclick:() => closePanel()}, icon("x")));
+  const body = [];
+  if (ro) body.push(h("div", {class:"ronote"}, "읽기 전용 일정이에요" + (caps.rsvp && ev.selfStatus ? " · 참석 여부는 응답할 수 있어요" : "")));
+  const title = h("input", {class:"ptitle", placeholder: creating ? "새 일정" : "(제목 없음)", "aria-label":"제목", disabled: ro || null,
+    oninput: e => { f.title = e.target.value; touch(); },
+    onkeydown: e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); panelSave(); } }});
+  title.value = f.title; body.push(title);
+
+  if (!creating && caps.rsvp && ev.selfStatus && !ev.organizerSelf){
+    const box = h("div", {class:"rsvp"}, h("span", {class:"note"}, "참석하나요?"));
+    [["accepted","참석"],["tentative","미정"],["declined","불참"]].forEach(([v,l]) => box.append(h("button", {class:"btn sm", "aria-pressed":String(ev.selfStatus === v),
+      onclick: async e => { const b = e.currentTarget; await rsvp(ev, v); box.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); }}, l)));
+    body.push(box);
   }
 
-  const notes = [];
-  if (editing && !canWrite) notes.push(h("div", {class:"note"}, "읽기 전용 캘린더의 일정이라 수정할 수 없어요."));
-  if (editing && ev.recurring) notes.push(h("div", {class:"note"}, "반복 일정 중 이 날짜의 일정만 바뀌어요."));
-  if (editing && ev.attendees > 1 && canWrite) notes.push(h("div", {class:"note"}, `참석자 ${ev.attendees}명에게 변경 알림이 갈 수 있어요.`));
-  if (editing && typeof ev.link === "string" && ev.link.startsWith("https://"))
-    notes.push(h("div", {class:"note"}, h("a", {href:ev.link, target:"_blank", rel:"noopener"}, "Google 캘린더에서 열기 ↗")));
+  if (ro) body.push(prow("clock", h("div", {class:"ptext"}, fmtRange(ev))));
+  else {
+    const sD = h("input", {type:"date", class:"inp", "aria-label":"시작 날짜"}), sT = h("input", {type:"time", class:"inp", "aria-label":"시작 시간", step:"300"});
+    const eD = h("input", {type:"date", class:"inp", "aria-label":"종료 날짜"}), eT = h("input", {type:"time", class:"inp", "aria-label":"종료 시간", step:"300"});
+    const allChk = h("input", {type:"checkbox"}), durT = h("span", {class:"note"});
+    const fill = () => { sD.value = ymd(f.start); eD.value = ymd(f.allDay ? addDays(f.end, -1) : f.end); sT.value = hm(f.start); eT.value = hm(f.end);
+      sT.hidden = eT.hidden = f.allDay; allChk.checked = f.allDay; durT.textContent = durText(f); };
+    const read = which => {
+      const dur = f.end - f.start;
+      if (f.allDay){
+        if (!sD.value || !eD.value) return;
+        const s = parseYMD(sD.value); let e = addDays(parseYMD(eD.value), 1);
+        if (which === "s") e = new Date(+s + dur); if (e <= s) e = addDays(s, 1);
+        f.start = s; f.end = e;
+      } else {
+        if (!sD.value || !sT.value || !eD.value || !eT.value) return;
+        const s = new Date(`${sD.value}T${sT.value}`); let e = new Date(`${eD.value}T${eT.value}`);
+        if (isNaN(s) || isNaN(e)) return;
+        if (which === "s") e = new Date(+s + dur);
+        f.start = s; f.end = e;
+      }
+      fill(); touch();
+    };
+    sD.onchange = () => read("s"); sT.onchange = () => read("s"); eD.onchange = () => read("e"); eT.onchange = () => read("e");
+    allChk.onchange = () => {
+      if (allChk.checked){ const s = sod(f.start), le = sod(f.end > f.start ? addMin(f.end, -1) : f.start); f.allDay = true; f.start = s; f.end = addDays(le, 1); }
+      else { const s = new Date(f.start); s.setHours(9, 0, 0, 0); f.allDay = false; f.start = s; f.end = addMin(s, SET.dur); }
+      fill(); touch();
+    };
+    fill();
+    body.push(prow("clock", h("div", {class:"times"}, h("div", {class:"tl"}, sD, sT), h("div", {class:"tl"}, eD, eT)),
+      h("div", {class:"tops"}, h("label", {class:"chk"}, allChk, "종일"), durT)));
+  }
 
-  const dlg = h("div", {class:"dlg", role:"dialog", "aria-modal":"true", "aria-label": editing ? "일정 보기" : "새 일정"},
-    h("h2", null, editing ? (canWrite ? "일정 수정" : "일정") : "새 일정"),
-    h("div", {class:"field"}, h("label", {for:"f-title"}, "제목"), title),
-    h("div", {class:"field"}, h("label", {for:"f-cal"}, "캘린더"), calSel),
-    h("div", {class:"check"}, allChk, h("label", {for:"f-all"}, "종일")),
-    h("div", {class:"row2"},
-      h("div", {class:"field"}, h("label", null, "시작 날짜"), sDate), sTimeF,
-      h("div", {class:"field"}, h("label", null, "종료 날짜"), eDate), eTimeF),
-    h("div", {class:"field"}, h("label", {for:"f-loc"}, "장소"), loc),
-    h("div", {class:"field"}, h("label", {for:"f-desc"}, "설명"), desc),
-    notes, err, actions);
-  const ov = h("div", {class:"overlay", onmousedown: e => { if (e.target === ov) closeModal(); }}, dlg);
-  document.body.append(ov);
-  modalEsc = e => { if (e.key === "Escape") closeModal(); };
-  document.addEventListener("keydown", modalEsc);
-  if (canWrite) setTimeout(() => title.focus(), 0);
+  if (creating && caps.recurrence){
+    body.push(prow("repeat", h("select", {class:"inp", "aria-label":"반복", onchange: e => { f.recurrence = e.target.value; touch(false); }},
+      recurOpts(f.start).map(([v,l]) => h("option", {value:v, selected: v === f.recurrence || null}, l)))));
+  } else if (ev.recurring) body.push(prow("repeat", h("div", {class:"ptext"}, "반복 일정")));
+
+  const calChoices = (creating || (caps.move && !ev.recurring && canEdit(ev))) ? S.cals.filter(c => calWritable(c.id)) : S.cals.filter(c => c.id === f.calId);
+  body.push(prow("cal", h("select", {class:"inp", "aria-label":"캘린더", disabled: (ro || calChoices.length < 2) || null, onchange: e => { f.calId = e.target.value; touch(); }},
+    calChoices.map(c => h("option", {value:c.id, selected: c.id === f.calId || null}, c.name)))));
+
+  if (caps.colors && !ro){
+    const sw = h("div", {class:"sw", role:"group", "aria-label":"색상"});
+    [["", null, "캘린더 색"], ...Object.entries(EVCOL).map(([k,[n,c]]) => [k, c, n])].forEach(([k,c,n]) => sw.append(h("button", {style:`--c:${c || calColor(f.calId)}`, title:n, "aria-label":n,
+      "aria-pressed":String((f.colorId || "") === k), onclick: e => { f.colorId = k; sw.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget))); touch(); }})));
+    body.push(prow("drop", sw));
+  }
+
+  if (ev.meet){
+    body.push(prow("video", h("div", {class:"meet"},
+      h("a", {class:"btn pri sm", href:ev.meet, target:"_blank", rel:"noopener"}, "화상 회의 참가"),
+      h("button", {class:"ib", title:"링크 복사", "aria-label":"링크 복사", onclick:() => copyText(ev.meet, "회의 링크를 복사했어요")}, icon("copy")),
+      h("span", {class:"note ell"}, ev.meet.replace(/^https:\/\//, "")))));
+  } else if (caps.meet && !ro){
+    const b = h("button", {class:"btn sm", "aria-pressed":"false", onclick:() => { f.meet = !f.meet; b.setAttribute("aria-pressed", String(f.meet)); b.textContent = f.meet ? "✓ 저장하면 Google Meet 링크가 생겨요" : "Google Meet 화상 회의 추가"; touch(false); }}, "Google Meet 화상 회의 추가");
+    body.push(prow("video", h("div", null, b)));
+  }
+
+  const canInvite = caps.guests && !ro && (creating || ev.organizerSelf || (ev.raw && ev.raw.guestsCanInviteOthers !== false));
+  if (canInvite || f.guests.length){
+    const gl = h("div", {class:"glist"}), sum = h("div", {class:"note"});
+    const guestRow = g => h("div", {class:"guest"},
+      h("span", {class:"gav"}, (g.name || g.email || "?")[0].toUpperCase(), h("span", {class:"gst " + g.status, title:STATUS[g.status] || ""}, STATUS_ICON[g.status] || "")),
+      h("span", {class:"gnm ell", title:`${g.email} · ${STATUS[g.status] || ""}`}, g.self ? "나" : (g.name || g.email), g.organizer ? h("span", {class:"note"}, " · 주최자") : null),
+      canInvite && !g.self && !g.organizer && (creating || ev.organizerSelf)
+        ? h("button", {class:"ib sm", title:"참석자 빼기", "aria-label":"참석자 빼기", onclick:() => { f.guests = f.guests.filter(x => x !== g); draw(); touch(false); }}, icon("x", 14)) : null);
+    const draw = () => {
+      const c = k => f.guests.filter(g => g.status === k).length;
+      sum.textContent = f.guests.length ? `참석자 ${f.guests.length}명 · 수락 ${c("accepted")} · 미정 ${c("tentative")} · 거절 ${c("declined")} · 대기 ${c("needsAction")}` : "";
+      gl.replaceChildren(...f.guests.map(guestRow));
+    };
+    const gi = canInvite ? h("input", {class:"inp", type:"email", placeholder:"참석자 이메일 입력 후 Enter", "aria-label":"참석자 추가",
+      onkeydown: e => { if ((e.key === "Enter" || e.key === ",") && !e.isComposing){ e.preventDefault(); if (gi.value.trim()) add(gi.value); } },
+      onblur: () => { if (gi.value.trim()) add(gi.value); }}) : null;
+    const add = v => {
+      let bad = "";
+      v.split(/[\s,;]+/).filter(Boolean).forEach(em => {
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ bad = em; return; }
+        if (!f.guests.some(g => g.email.toLowerCase() === em.toLowerCase())) f.guests.push({email:em, name:"", status:"needsAction"});
+      });
+      gi.value = bad; if (bad) err.textContent = `이메일 형식이 아니에요: ${bad}`;
+      draw(); touch(false); if (bad) err.textContent = `이메일 형식이 아니에요: ${bad}`;
+    };
+    draw(); body.push(prow("users", gi, sum, gl));
+  }
+
+  if (!ro || f.location){
+    const li = h("input", {class:"inp", placeholder:"장소 추가", "aria-label":"장소", disabled: ro || null, oninput: e => { f.location = e.target.value; touch(false); }});
+    li.value = f.location;
+    body.push(prow("pin", li, f.location ? h("a", {class:"note link", href:`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(f.location)}`, target:"_blank", rel:"noopener"}, "지도에서 보기 ↗") : null));
+  }
+  if (!ro || f.description){
+    const ta = h("textarea", {class:"inp", placeholder:"설명 추가", "aria-label":"설명", rows:"3", disabled: ro || null});
+    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 360) + "px"; };
+    ta.addEventListener("input", () => { f.description = ta.value; touch(false); grow(); });
+    ta.value = f.description; body.push(prow("text", ta)); requestAnimationFrame(grow);
+  }
+
+  const foot = h("div", {class:"pfoot"}, err, h("button", {class:"btn", onclick:() => closePanel(true)}, ro ? "닫기" : "취소"), ro ? null : saveBtn);
+  const pane = $("#panel");
+  pane.replaceChildren(h("div", {class:"pin"}, head, h("div", {class:"pbody"}, body), foot));
+  pane.classList.add("open");
+  if (creating) setTimeout(() => { title.focus(); }, 30);
 }
-function writeErr(e){
-  const c = e && e.code;
-  if (c === "approval_required") return "이 작업은 승인이 필요해요. claude.ai에서 이 페이지를 열어 허용해 주세요.";
-  if (c === "not_in_manifest" || c === "blocked_by_policy" || c === "consent_required") return "이 페이지에서는 일정을 변경할 수 없어요 (권한 없음).";
-  if (c === "needs_reauth") return "Google 캘린더 인증이 만료됐어요. 설정 → 커넥터에서 다시 연결해 주세요.";
-  if (c === "server_unavailable" || c === "upstream_error") return "응답을 받지 못했어요. 일정이 반영됐는지 확인한 뒤 다시 시도해 주세요.";
-  if (c === "tool_error") return "Google 캘린더가 요청을 거부했어요. 이 캘린더에 쓰기 권한이 있는지 확인해 주세요.";
-  return "일정을 저장하지 못했어요.";
+function diffPanel(P){
+  const f = P.f, ev = P.ev, ch = {};
+  const t = f.title.trim(); if (t !== ev.title) ch.title = t;
+  if (+f.start !== +ev.start || +f.end !== +ev.end || f.allDay !== ev.allDay){ ch.start = f.start; ch.end = f.end; ch.allDay = f.allDay; }
+  if (f.location.trim() !== ev.location) ch.location = f.location.trim();
+  if (f.description !== P.descOrig) ch.description = f.description;
+  if ((f.colorId || "") !== (ev.colorId || "")) ch.colorId = f.colorId;
+  if (f.calId !== ev.calId) ch.calId = f.calId;
+  const a = f.guests.map(g => g.email.toLowerCase()).sort().join(","), b = ev.attendees.map(g => g.email.toLowerCase()).sort().join(",");
+  if (a !== b) ch.attendees = f.guests.map(g => g.email);
+  if (f.meet && !ev.meet) ch.meet = true;
+  return ch;
+}
+async function panelSave(){
+  const P = S.panel; if (!P) return;
+  if (P.ro){ closePanel(true); return; }
+  const f = P.f;
+  if (!(f.end > f.start)){ P.errEl.textContent = f.allDay ? "종료일이 시작일보다 빠를 수 없어요." : "종료 시간이 시작 시간보다 늦어야 해요."; return; }
+  if (P.mode === "create"){
+    const fields = {title:f.title.trim(), allDay:f.allDay, start:f.start, end:f.end, location:f.location.trim(), description:f.description,
+      colorId:f.colorId, attendees:f.guests.map(g => g.email), meet:f.meet, recurrence:f.recurrence};
+    const calId = f.calId; store("cal.lastCal", calId);
+    closePanel(true);
+    await doCreate(calId, fields);
+    return;
+  }
+  const ev = P.ev, ch = diffPanel(P);
+  closePanel(true);
+  if (Object.keys(ch).length) await applyChange(ev, ch);
 }
 
-/* ---------- boot ---------- */
-renderAll();
-setInterval(renderStatus, 5000);
-setInterval(() => { if (S.view === "week") { const n = document.querySelector(".now"); if (n){ const d = new Date(); n.style.top = ((d - sod(d))/36e5*HOUR) + "px"; } } }, 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) renderStatus(); });
+/* ================= dialogs ================= */
+const modals = [];
+function modal(content, {cls = "dlg", ovCls = "", onClose} = {}){
+  const box = h("div", {class:cls, role:"dialog", "aria-modal":"true"}, content);
+  const ov = h("div", {class:"ov " + ovCls}, box);
+  ov.addEventListener("mousedown", e => { if (e.target === ov) m.close(); });
+  const m = {ov, box, close(v){ const i = modals.indexOf(m); if (i < 0) return; modals.splice(i, 1); ov.remove(); if (onClose) onClose(v); }};
+  modals.push(m); document.body.append(ov);
+  return m;
+}
+function closeTop(){ const m = modals[modals.length - 1]; if (m){ m.close(); return true; } return false; }
+function choose(title, msg, opts){
+  return new Promise(res => {
+    let done = false;
+    const btns = opts.map(([label, val, cls]) => h("button", {class:"btn " + (cls === "pri" ? "pri" : cls === "dan" ? "dan" : ""), onclick:() => { done = true; m.close(); res(val); }}, label));
+    const m = modal([h("h2", null, title), msg ? h("div", {class:"note"}, msg) : null,
+      h("div", {class:"acts"}, btns, h("span", {class:"sp"}), h("button", {class:"btn", onclick:() => m.close()}, "취소"))],
+      {onClose:() => { if (!done) res(null); }});
+    setTimeout(() => btns[0] && btns[0].focus(), 20);
+  });
+}
+function copyText(text, msg){
+  const fallback = () => {
+    const ta = h("textarea", {class:"inp bd", style:"min-height:170px", readonly:true}); ta.value = text;
+    const m = modal([h("h2", null, "아래 내용을 복사해 주세요"), ta, h("div", {class:"acts"}, h("span", {class:"sp"}), h("button", {class:"btn pri", onclick:() => m.close()}, "닫기"))]);
+    setTimeout(() => ta.select(), 20);
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => toast(msg), fallback); else fallback();
+}
+let toastT;
+function toast(msg, action){
+  const t = $("#toast");
+  t.replaceChildren(h("span", null, msg), action ? h("button", {onclick:() => { t.classList.remove("on"); action.run(); }}, action.label) : "");
+  t.classList.add("on"); clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove("on"), action ? 6000 : 2600);
+}
 
-(async () => {
-  try { S.mcp = window.claude ? await window.claude.use("mcp") : null; } catch(e){ S.mcp = null; }
-  if (!S.mcp){ S.ready = true; renderAll(); return; }
-  startCalWatch();
+/* ----- command palette ----- */
+function parseDateQuery(q){
+  const t = sod(new Date()); q = q.replace(/\s+/g, "");
+  if (!q) return null;
+  const words = {"오늘":0, "내일":1, "모레":2, "어제":-1, "그제":-2, "그저께":-2};
+  if (q in words) return addDays(t, words[q]);
+  if (q === "다음주") return addDays(t, 7);
+  if (q === "지난주" || q === "저번주") return addDays(t, -7);
+  if (q === "다음달") return new Date(t.getFullYear(), t.getMonth()+1, 1);
+  if (q === "지난달" || q === "저번달") return new Date(t.getFullYear(), t.getMonth()-1, 1);
+  const ok = (y, m, d) => { const x = new Date(y, m-1, d); return x.getMonth() === m-1 && x.getDate() === d ? x : null; };
+  let m;
+  if ((m = q.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/))) return ok(+m[1], +m[2], +m[3]);
+  if ((m = q.match(/^(\d{1,2})[/.-](\d{1,2})$/))) return ok(t.getFullYear(), +m[1], +m[2]);
+  if ((m = q.match(/^(?:(\d{4})년)?(\d{1,2})월(?:(\d{1,2})일)?$/))) return ok(m[1] ? +m[1] : t.getFullYear(), +m[2], m[3] ? +m[3] : 1);
+  if ((m = q.match(/^(\d{1,2})일$/))) return ok(t.getFullYear(), t.getMonth()+1, +m[1]);
+  if ((m = q.match(/^(다음주|이번주|지난주)?([일월화수목금토])요일$/))){
+    const target = DOW.indexOf(m[2]);
+    const base = m[1] === "다음주" ? addDays(t, 7) : m[1] === "지난주" ? addDays(t, -7) : t;
+    if (!m[1]) return addDays(t, (target - t.getDay() + 7) % 7);
+    return addDays(weekStartOf(base), (target - SET.weekStart + 7) % 7);
+  }
+  return null;
+}
+function paletteCommands(){
+  const theme = v => () => { SET.theme = v; saveSet(); toast("테마를 바꿨어요"); };
+  return [
+    ["새 일정 만들기", "C", () => quickCreate(), "create new 생성", "plus"],
+    ["오늘로 이동", "T", goToday, "today", "cal"],
+    ["일 보기", "D", () => setView("day"), "day", "cal"],
+    ["주 보기", "W", () => setView("week"), "week", "cal"],
+    ["월 보기", "M", () => setView("month"), "month", "cal"],
+    ["3일 보기", "3", () => setView("ndays", 3), "days", "cal"],
+    [SET.weekends ? "주말 숨기기" : "주말 표시", "", () => { SET.weekends = !SET.weekends; saveSet(); afterNav(); }, "weekend", "cal"],
+    ["빈 시간 복사 (일정 조율용)", "", copyFree, "free availability 가능", "copy"],
+    ["지금 동기화", "R", () => { fetchEvents(); toast("동기화했어요"); }, "refresh sync 새로고침", "refresh"],
+    ["설정 열기", `${MOD} ,`, openSettings, "settings preferences", "gear"],
+    ["단축키 보기", "?", openKeys, "shortcuts keyboard", "kbd"],
+    ["테마: 라이트", "", theme("light"), "theme light", "sun"],
+    ["테마: 다크", "", theme("dark"), "theme dark", "sun"],
+    ["테마: 시스템 설정 따르기", "", theme("system"), "theme system", "sun"],
+    [S.mode === "demo" ? "데모 종료" : "Google 연결 해제", "", disconnect, "logout sign out 로그아웃", "out"]
+  ];
+}
+function openPalette(q0 = ""){
+  if (!S.be || !S.cals.length) return;
+  if (document.querySelector(".pal")) return;
+  const inp = h("input", {placeholder:"일정 검색 · 날짜로 이동 (예: 12/25, 다음주 금요일) · 명령", "aria-label":"검색", spellcheck:"false"});
+  inp.value = q0;
+  const list = h("div", {class:"list", role:"listbox"});
+  let items = [], sel = 0, remote = [], seq = 0, timer = null;
+  const m = modal([inp, list, h("div", {class:"foot"}, "↑↓ 이동 · Enter 실행 · Esc 닫기")], {cls:"dlg pal"});
+  const run = it => { m.close(); it.run(); };
+  function build(){
+    const q = inp.value.trim(), ql = q.toLowerCase(), now = new Date();
+    items = [];
+    const d = parseDateQuery(q);
+    if (d) items.push({grp:"이동", label:`${d.getFullYear()}년 ${fmtD(d)}(으)로 이동`, icon:"cal", run:() => { S.cursor = d; afterNav(); }});
+    let evs;
+    if (q){
+      const loc = allEvents().filter(e => !e.draft && (e.title.toLowerCase().includes(ql) || e.location.toLowerCase().includes(ql)));
+      const seen = new Set(); evs = [];
+      for (const e of [...loc, ...remote]){ const k = keyOf(e); if (!seen.has(k)){ seen.add(k); evs.push(e); } }
+      evs.sort((a,b) => Math.abs(a.start - now) - Math.abs(b.start - now)); evs = evs.slice(0, 12);
+    } else evs = allEvents().filter(e => !e.draft && e.end > now && !e.allDay).sort((a,b) => a.start - b.start).slice(0, 5);
+    evs.forEach(e => items.push({grp: q ? "일정" : "다가오는 일정", label:tt(e), sub:fmtRange(e), color:evColor(e), run:() => reveal(e)}));
+    paletteCommands().filter(c => !q || c[0].toLowerCase().includes(ql) || (c[3] || "").includes(ql))
+      .forEach(c => items.push({grp:"명령", label:c[0], key:c[1], icon:c[4], run:c[2]}));
+    sel = clamp(sel, 0, Math.max(0, items.length - 1));
+    draw();
+  }
+  function draw(){
+    const out = []; let g = null;
+    items.forEach((it, i) => {
+      if (it.grp !== g){ g = it.grp; out.push(h("div", {class:"grp"}, g)); }
+      out.push(h("button", {class:"it" + (i === sel ? " on" : ""), role:"option", "aria-selected":String(i === sel), onmousemove:() => { if (sel !== i){ sel = i; draw(); } }, onclick:() => run(it)},
+        it.color ? h("span", {class:"cdot", style:`--c:${it.color}`}) : h("span", {class:"ic"}, icon(it.icon || "bolt", 15)),
+        h("span", {class:"ell"}, it.label), it.sub ? h("span", {class:"sub"}, it.sub) : it.key ? h("span", {class:"sub"}, h("span", {class:"kbd"}, it.key)) : null));
+    });
+    list.replaceChildren(...(out.length ? out : [h("div", {class:"none"}, "결과가 없어요")]));
+    list.querySelector(".it.on")?.scrollIntoView({block:"nearest"});
+  }
+  inp.addEventListener("input", () => {
+    sel = 0; remote = []; build();
+    clearTimeout(timer);
+    const q = inp.value.trim();
+    if (q.length >= 2 && S.be.search){
+      const my = ++seq;
+      timer = setTimeout(() => S.be.search(q, S.cals.filter(c => visible(c.id)).map(c => c.id)).then(r => { if (my === seq){ remote = r; build(); } }, () => {}), 300);
+    }
+  });
+  inp.addEventListener("keydown", e => {
+    if (e.isComposing) return;
+    if (e.key === "ArrowDown"){ e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); draw(); }
+    else if (e.key === "ArrowUp"){ e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+    else if (e.key === "Enter"){ e.preventDefault(); if (items[sel]) run(items[sel]); }
+  });
+  build(); setTimeout(() => inp.focus(), 10);
+}
+
+function openKeys(){
+  const K = [[`${MOD} K`, "검색 · 날짜 이동 · 명령"], ["C", "새 일정"], ["T", "오늘로 이동"], ["J  /  →", "다음 기간"], ["K  /  ←", "이전 기간"],
+    ["D", "일 보기"], ["W", "주 보기"], ["M", "월 보기"], ["2 – 9", "N일 보기"], ["Enter", "선택한 일정 열기"], ["Delete", "선택한 일정 삭제"],
+    [`${MOD} Z`, "실행 취소"], [`${MOD} Enter`, "일정 저장"], ["R", "지금 동기화"], [`${MOD} ,`, "설정"], ["Esc", "닫기 (변경 내용은 저장)"], ["?", "이 도움말"]];
+  const m = modal([h("h2", null, "키보드 단축키"),
+    h("div", {class:"keys"}, K.map(([k,d]) => [h("span", {class:"kbd"}, k), h("span", null, d)])),
+    h("hr"),
+    h("div", {class:"note"}, "빈 칸을 끌어서 일정 만들기 · 일정을 끌어서 옮기기 · 일정 아래 끝을 끌어서 길이 바꾸기 · 캘린더 이름 Alt+클릭으로 그 캘린더만 보기"),
+    h("div", {class:"acts"}, h("span", {class:"sp"}), h("button", {class:"btn pri", onclick:() => m.close()}, "닫기"))]);
+}
+
+function openSettings(){
+  const tzs = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone")
+    : ["UTC","America/Los_Angeles","America/New_York","Europe/London","Europe/Berlin","Asia/Tokyo","Asia/Shanghai","Asia/Singapore","Australia/Sydney"];
+  const sel = (val, opts, on, label) => h("select", {class:"inp bd", "aria-label":label, onchange: e => on(e.target.value)},
+    opts.map(([v,l]) => h("option", {value:v, selected: String(v) === String(val) || null}, l)));
+  const hours = Array.from({length:24}, (_,i) => [i, `${ampm(i)} ${i%12||12}시`]);
+  const apply = () => { saveSet(); S.fetched = null; afterNav(); };
+  const row = (label, ctl, note) => [h("div", null, h("div", null, label), note ? h("div", {class:"note"}, note) : null), ctl];
+  const conn = [];
+  if (S.mode === "google"){
+    conn.push(h("div", {class:"note"}, `연결된 계정: ${S.account || "Google"}`));
+    conn.push(h("div", {class:"acts"}, h("button", {class:"btn dan", onclick:() => { m.close(); disconnect(); }}, "Google 연결 해제")));
+  } else if (S.mode === "demo"){
+    conn.push(h("div", {class:"note"}, "지금은 데모 데이터를 보고 있어요. 바꾼 내용은 이 브라우저에만 저장돼요."));
+    conn.push(h("div", {class:"acts"},
+      h("button", {class:"btn", onclick:async () => { m.close(); if (await choose("데모 데이터를 처음 상태로 되돌릴까요?", null, [["초기화", true, "dan"]])){ S.be.reset(); S.undo = []; init(); } }}, "데모 초기화"),
+      h("button", {class:"btn pri", onclick:() => { m.close(); disconnect(); }}, "Google 캘린더 연결하기")));
+  } else if (S.mode === "mcp"){
+    conn.push(h("div", {class:"note"}, "claude.ai 커넥터로 Google 캘린더에 연결돼 있어요. 이 모드에서는 Meet·참석자·색상 기능이 빠져요."));
+  }
+  const m = modal([
+    h("h2", null, "설정"),
+    h("div", {class:"setgrid"},
+      row("주 시작 요일", sel(SET.weekStart, [[0,"일요일"],[1,"월요일"]], v => { SET.weekStart = +v; apply(); }, "주 시작 요일")),
+      row("주말", sel(SET.weekends ? 1 : 0, [[1,"표시"],[0,"숨김"]], v => { SET.weekends = v === "1"; apply(); }, "주말")),
+      row("보조 시간대", sel(SET.tz2, [["", "사용 안 함"], ...tzs.filter(z => z !== TZ).map(z => [z, z])], v => { SET.tz2 = v; apply(); }, "보조 시간대"), `기본 시간대: ${TZ}`),
+      row("기본 일정 길이", sel(SET.dur, [[15,"15분"],[30,"30분"],[45,"45분"],[60,"1시간"],[90,"1시간 30분"],[120,"2시간"]], v => { SET.dur = +v; saveSet(); }, "기본 일정 길이")),
+      row("근무 시작", sel(SET.workStart, hours, v => { SET.workStart = +v; if (SET.workEnd <= SET.workStart) SET.workEnd = Math.min(24, SET.workStart + 1); saveSet(); }, "근무 시작"), "빈 시간 복사에 써요"),
+      row("근무 종료", sel(SET.workEnd, hours.slice(1).concat([[24, "자정"]]), v => { SET.workEnd = +v; saveSet(); }, "근무 종료")),
+      row("테마", sel(SET.theme, [["system","시스템 설정"],["light","라이트"],["dark","다크"]], v => { SET.theme = v; saveSet(); }, "테마"))),
+    conn.length ? h("hr") : null, conn,
+    h("div", {class:"acts"}, h("span", {class:"sp"}), h("button", {class:"btn pri", onclick:() => m.close()}, "완료"))]);
+}
+
+function copyFree(){
+  const now = new Date(), t0 = sod(now);
+  let days = S.view === "month" ? [] : viewDays().filter(d => d >= t0);
+  if (!days.length){ for (let d = t0; days.length < 5; d = addDays(d, 1)) if (SET.weekends || !isWeekend(d)) days.push(d); }
+  const busy = allEvents().filter(e => !e.draft && !e.allDay && !e.transparent && e.selfStatus !== "declined");
+  const lines = [];
+  for (const d of days){
+    let ws = atMin(d, SET.workStart*60); const we = atMin(d, SET.workEnd*60);
+    if (sameDay(d, now)){ const r = new Date(now); r.setMinutes(Math.ceil(r.getMinutes()/30)*30, 0, 0); if (r > ws) ws = r; }
+    if (ws >= we) continue;
+    const free = []; let cur = ws;
+    for (const e of busy.filter(e => e.start < we && e.end > ws).sort((a,b) => a.start - b.start)){
+      if (e.start - cur >= 30*6e4) free.push([cur, e.start]);
+      if (e.end > cur) cur = e.end;
+    }
+    if (we - cur >= 30*6e4) free.push([cur, we]);
+    if (free.length) lines.push(`${fmtD(d)} ${free.map(([a,b]) => `${fmtT(a)} – ${fmtT(b)}`).join(", ")}`);
+  }
+  if (!lines.length){ toast("근무 시간 안에 빈 시간이 없어요"); return; }
+  copyText(`가능한 시간 (${TZ})\n` + lines.join("\n"), `빈 시간 ${lines.length}일치를 복사했어요`);
+}
+
+/* ================= keyboard ================= */
+document.addEventListener("keydown", e => {
+  const tag = e.target.tagName;
+  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target.isContentEditable;
+  const mod = e.ctrlKey || e.metaKey, c = e.code;
+  if (mod && c === "KeyK"){ e.preventDefault(); if (document.querySelector(".pal")) closeTop(); else openPalette(); return; }
+  if (e.key === "Escape"){
+    if (e.isComposing) return;
+    if (closeTop()){ e.preventDefault(); return; }
+    if (S.panel){ closePanel(); return; }
+    if (S.sel){ S.sel = null; renderStage(); }
+    return;
+  }
+  if (mod && e.key === "Enter" && S.panel && !modals.length){ e.preventDefault(); panelSave(); return; }
+  if (typing || modals.length || !S.be || !S.cals.length) return;
+  if (mod && c === "KeyZ" && !e.shiftKey){ e.preventDefault(); doUndo(); return; }
+  if (mod && c === "Comma"){ e.preventDefault(); openSettings(); return; }
+  if (mod || e.altKey) return;
+  const go = fn => { e.preventDefault(); fn(); };
+  switch (c){
+    case "KeyT": return go(goToday);
+    case "KeyJ": case "KeyN": case "ArrowRight": return go(() => shift(1));
+    case "KeyK": case "KeyP": case "ArrowLeft": return go(() => shift(-1));
+    case "KeyD": return go(() => setView("day"));
+    case "KeyW": return go(() => setView("week"));
+    case "KeyM": return go(() => setView("month"));
+    case "KeyC": return go(quickCreate);
+    case "KeyR": return go(() => { fetchEvents(); toast("동기화했어요"); });
+    case "Slash": return go(() => e.shiftKey ? openKeys() : openPalette());
+    case "Delete": case "Backspace": { const ev = S.sel && findEv(S.sel); if (ev && !ev.draft) go(() => deleteEvent(ev)); return; }
+    case "Enter": { const ev = S.sel && findEv(S.sel); if (ev && !S.panel) go(() => openEdit(ev)); return; }
+  }
+  const dm = /^(?:Digit|Numpad)([1-9])$/.exec(c);
+  if (dm){ const n = +dm[1]; go(() => n === 1 ? setView("day") : n === 7 ? setView("week") : setView("ndays", n)); }
+});
+
+/* ================= boot ================= */
+$("#stage").addEventListener("pointerdown", onStageDown);
+let resizeT;
+addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (!S.dragging) renderStage(); }, 120); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && S.be && S.cals.length && !S.authNeeded && Date.now() - S.lastSync > 20000) fetchEvents();
+});
+setInterval(() => {
+  if (!S.be || document.hidden || S.dragging) return;
+  if (S.mode === "google" && !S.be.hasToken()){ if (!S.authNeeded){ S.authNeeded = true; renderBanner(); renderStatus(); } return; }
+  if (!S.authNeeded && S.cals.length) fetchEvents();
+}, 45000);
+let lastTickDay = ymd(new Date());
+setInterval(() => {
+  renderStatus();
+  if (!S.be || !S.cals.length || S.dragging) return;
+  const now = new Date();
+  if (ymd(now) !== lastTickDay){ lastTickDay = ymd(now); renderAll(); return; }
+  const top = (now.getHours()*60 + now.getMinutes()) / 60 * HOUR;
+  const n = document.querySelector(".now"); if (n) n.style.top = top + "px";
+  const l = document.querySelector(".nowl"); if (l){ l.style.top = top + "px"; l.textContent = fmtT(now).replace(/^(오전|오후) /, ""); }
+  if (!$("#side").contains(document.activeElement)) renderSide();
+}, 30000);
+
+(async function boot(){
+  applyTheme();
+  renderAll();
+  let mcp = null;
+  if (window.claude && typeof window.claude.use === "function"){ try { mcp = await window.claude.use("mcp"); } catch(e){ mcp = null; } }
+  if (mcp){ S.be = McpBackend(mcp); S.mode = "mcp"; return init(); }
+  const mode = load("cal.mode", null);
+  if (mode === "demo") return startDemo();
+  if (mode === "google" && clientId()){
+    const be = GoogleBackend(clientId()); S.be = be; S.mode = "google"; S.account = be.account;
+    if (location.protocol !== "file:") loadGis().catch(() => {});
+    if (be.hasToken()) return init();
+    S.authNeeded = true; renderAll(); return;
+  }
+  renderAll();
 })();
 </script>
 </body>
