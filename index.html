@@ -195,6 +195,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .gcol.wkend{background-color:color-mix(in srgb,var(--hover) 55%,transparent)}
 .now{position:absolute;left:-1px;right:0;height:2px;background:var(--red);z-index:4;pointer-events:none}
 .now::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--red)}
+.midline{position:absolute;left:0;right:0;border-top:1px dashed color-mix(in srgb,var(--muted) 55%,transparent);pointer-events:none;z-index:0}
+.gut .hl.midnight span:last-child{font-weight:700;color:var(--text2)}
 .now.dim{height:1px;background:color-mix(in srgb,var(--red) 45%,transparent);z-index:1}
 .now.dim::before{display:none}
 
@@ -544,12 +546,18 @@ function load(k, d){ try { const v = localStorage.getItem(k); return v == null ?
 const rid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 /* ================= settings & state ================= */
-const SET = Object.assign({weekStart:0, weekends:true, tz2:"", tzs:[], dur:60, workStart:9, workEnd:18, theme:"system",
+const SET = Object.assign({dayStart:4, weekStart:0, weekends:true, tz2:"", tzs:[], dur:60, workStart:9, workEnd:18, theme:"system",
   timeFmt:"12", showDeclined:true, weekNums:true, hour:48, notify:0, allDayCollapsed:false, calColors:{}}, load("cal.set", {}));
 if (SET.tz2 && !SET.tzs.length){ SET.tzs = [SET.tz2]; } SET.tz2 = "";   // 예전 '보조 시간대' 설정을 여러 시간대 목록으로 옮김
 HOUR = clamp(+SET.hour || 48, 24, 120);
 document.documentElement.style.setProperty("--hour", HOUR + "px");
 function saveSet(){ store("cal.set", SET); applyTheme(); }
+// 하루 시작 시각 (예: 새벽 4시). 달력은 그날 4시 ~ 다음날 4시를 한 칸으로 보여줌. 일정의 실제 날짜는 그대로
+const DSM = () => (SET.dayStart || 0) * 60;
+const dayMin = (d, m) => atMin(d, DSM() + m);                        // 그 날짜 칸의 시작(4시)에서 m분 뒤
+const logicalDay = dt => sod(new Date(+dt - DSM() * 6e4));            // 이 시각이 보이는 날짜 칸 (새벽 1시 → 전날)
+const logicalToday = () => logicalDay(new Date());
+const relMin = dt => ((dt.getHours() * 60 + dt.getMinutes()) - DSM() + 1440) % 1440;   // 그 칸 시작에서 몇 분 뒤인지
 // 시간 칸 높이 확대/축소 (⇧⌘. / ⇧⌘, / ⇧⌘0)
 function zoomHours(dir){
   const prev = HOUR, gb = document.querySelector(".gbody"), mid = gb ? (gb.scrollTop + gb.clientHeight / 2) / prev : null;
@@ -569,13 +577,14 @@ const S = {
   be: null, mode: null, account: "",
   view: ["day","week","month","ndays"].includes(load("cal.view","week")) ? load("cal.view","week") : "week",
   nDays: clamp(+load("cal.nDays", 3) || 3, 2, 9),
-  cursor: sod(new Date()), mini: null,
+  cursor: null, mini: null,
   cals: [], hidden: new Set(load("cal.hidden", []) || []),
   events: new Map(), fetched: null, gen: 0, mut: 0, pending: 0,
   loading: false, lastSync: 0, error: null, authNeeded: false,
   sel: null, panel: null, draft: null, undo: [],
   dragging: false, needRender: false, sideOpen: load("cal.side", innerWidth > 900)
 };
+S.cursor = logicalToday();
 S.mini = new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1);
 
 const calById = id => S.cals.find(c => c.id === id);
@@ -1308,7 +1317,7 @@ function setView(v, n){
   S.view = v; if (n) S.nDays = n;
   store("cal.view", v); store("cal.nDays", S.nDays); afterNav();
 }
-function goToday(){ S.cursor = sod(new Date()); afterNav(); }
+function goToday(){ S.cursor = logicalToday(); afterNav(); }
 function shift(dir){
   if (S.view === "month") S.cursor = new Date(S.cursor.getFullYear(), S.cursor.getMonth() + dir, 1);
   else if (S.view === "week") S.cursor = addDays(S.cursor, 7*dir);
@@ -1435,7 +1444,7 @@ function renderSide(){
 }
 function miniCal(){
   const m0 = S.mini, start = weekStartOf(m0), lastDay = new Date(m0.getFullYear(), m0.getMonth()+1, 0);
-  const [ra, rb] = range(), t = sod(new Date());
+  const [ra, rb] = range(), t = logicalToday();
   const rows = [];
   for (let w = 0; w < 6; w++){
     const cells = [];
@@ -1457,7 +1466,7 @@ function miniCal(){
     h("table", null, h("thead", null, h("tr", null, Array.from({length:7}, (_,i) => h("th", {class:wdCls((SET.weekStart + i) % 7).trim()}, DOW[(SET.weekStart + i) % 7])))), h("tbody", null, rows)));
 }
 function nextUp(){
-  const now = new Date(), end = addDays(sod(now), 1);
+  const now = new Date(), end = dayMin(logicalToday(), 1440);
   if (!S.fetched || now < S.fetched.a || now > S.fetched.b) return null;
   const e = allEvents().filter(e => !e.draft && !e.allDay && e.end > now && e.start < end && e.selfStatus !== "declined").sort((a,b) => a.start - b.start)[0];
   if (!e) return h("div", {class:"next"}, h("div", {class:"lb"}, "다음 일정"), h("div", {class:"note"}, "오늘 남은 일정이 없어요"));
@@ -1608,7 +1617,8 @@ function renderStage(){
 }
 function initialScroll(){
   const now = new Date(), [a,b] = range();
-  const H = now >= a && now < b ? now.getHours() + now.getMinutes()/60 - 2 : 7.5;
+  const t = logicalToday();
+  const H = t >= a && t < b ? relMin(now) / 60 - 2 : 7.5 - DSM() / 60;
   return Math.max(0, H * HOUR);
 }
 
@@ -1673,7 +1683,7 @@ function packLanes(segs){
 const TZW = 50;
 function gutterWidth(){ return TZW * (1 + SET.tzs.length) + 8; }
 function gridView(){
-  const days = viewDays(), n = days.length, t = sod(new Date()), now = new Date();
+  const days = viewDays(), n = days.length, t = logicalToday(), now = new Date();
   const zones = [...SET.tzs, TZ];
   const cols = `grid-template-columns:${gutterWidth()}px repeat(${n},minmax(0,1fr))`;
   const list = allEvents();
@@ -1714,19 +1724,20 @@ function gridView(){
 
   // 시간 칸
   const todayIn = days.some(d => sameDay(d, t));
-  const nowMin = now.getHours()*60 + now.getMinutes();
+  const nowMin = relMin(now);
   const gut = h("div", {class:"gut"},
     Array.from({length:23}, (_,i) => {
-      const H = i + 1, d0 = new Date(days[0].getFullYear(), days[0].getMonth(), days[0].getDate(), H);
-      return h("div", {class:"hl" + (todayIn && Math.abs(H*60 - nowMin) < 14 * 48 / HOUR ? " hide" : "")  , style:`top:${H*HOUR}px`},
-        zones.map(z => h("span", {class: z === TZ ? "" : "t2", style:`width:${TZW}px`}, z === TZ ? hourLbl(H) : hourIn(d0, z))));
+      const H = i + 1, d0 = dayMin(days[0], H * 60), clock = d0.getHours();
+      return h("div", {class:"hl" + (todayIn && Math.abs(H*60 - nowMin) < 14 * 48 / HOUR ? " hide" : "") + (clock === 0 && DSM() ? " midnight" : ""), style:`top:${H*HOUR}px`},
+        zones.map(z => h("span", {class: z === TZ ? "" : "t2", style:`width:${TZW}px`}, z === TZ ? (clock === 0 && !is24() ? "자정" : hourLbl(clock)) : hourIn(d0, z))));
     }),
     todayIn ? h("div", {class:"nowl", style:`top:${nowMin/60*HOUR}px`}, fmtT(now).replace(/^(오전|오후) /, "")) : null);
   const colEls = days.map((d,i) => {
-    const d1 = addDays(d,1);
-    const sg = layout(list.filter(e => !isAllRow(e) && e.start < d1 && e.end > d).map(e => ({s:Math.max(+e.start, +d), e:Math.min(+e.end, +d1), ev:e})));
+    const d0 = dayMin(d, 0), d1 = dayMin(d, 1440);
+    const sg = layout(list.filter(e => !isAllRow(e) && e.start < d1 && e.end > d0).map(e => ({s:Math.max(+e.start, +d0), e:Math.min(+e.end, +d1), ev:e})));
     return h("div", {class:"gcol" + (sameDay(d,t) ? " today" : "") + (isWeekend(d) ? " wkend" : "") + (flash === ymd(d) ? " flash" : ""), "data-i":i},
-      sg.map(x => timedEl(x, d)),
+      DSM() ? h("div", {class:"midline", style:`top:${(1440 - DSM()) / 60 * HOUR}px`}) : null,
+      sg.map(x => timedEl(x, d0)),
       (S.avail ? availEls(d) : null),
       todayIn ? h("div", {class:"now" + (sameDay(d,t) ? "" : " dim"), style:`top:${nowMin/60*HOUR}px`}) : null);
   });
@@ -1745,7 +1756,7 @@ function timedEl(sg, d0){
 
 /* ----- month ----- */
 function monthView(stageH){
-  const {first, start, weeks} = monthInfo(), t = sod(new Date());
+  const {first, start, weeks} = monthInfo(), t = logicalToday();
   const mflash = S.flashDay; S.flashDay = null;
   const rowH = ((stageH || 600) - 30) / weeks;
   const maxL = Math.max(1, Math.floor((rowH - 30) / 22));
@@ -1762,7 +1773,8 @@ function monthView(stageH){
     const segs = [];
     for (const e of list){
       if (!(e.start < we && e.end > ws)) continue;
-      const sd = sod(e.start), ld = lastDayOf(e);
+      const sd = e.allDay ? sod(e.start) : logicalDay(e.start), ld = e.allDay ? lastDayOf(e) : logicalDay(addMin(e.end, -1));
+      if (!(sd < we && ld >= ws)) continue;
       const c0 = Math.max(0, dayDiff(sd, ws)), c1 = Math.min(6, dayDiff(ld, ws));
       if (c1 < c0) continue;
       segs.push({e, c0, c1, bar: e.allDay || dayDiff(ld, sd) >= 1, cl: sd < ws, cr: ld >= we});
@@ -1791,7 +1803,7 @@ function monthEl(s){
 }
 function dayPopover(d, anchor){
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor, d1 = addDays(d,1);
-  const evs = allEvents().filter(e => !e.draft && e.start < d1 && e.end > d).sort(cmpEv);
+  const evs = allEvents().filter(e => !e.draft && (e.allDay ? e.start < d1 && e.end > d : e.start < dayMin(d, 1440) && e.end > dayMin(d, 0))).sort(cmpEv);
   const short = e => is24() ? hm(e.start) : `${e.start.getHours() % 12 || 12}:${pad(e.start.getMinutes())}`;
   const m = modal([
     h("div", {class:"dphd"}, h("span", {class:"dpn" + wdCls(d.getDay())}, d.getDate()), h("span", {class:"dpw" + wdCls(d.getDay())}, `${DOW[d.getDay()]}요일`),
@@ -1804,7 +1816,7 @@ function dayPopover(d, anchor){
     h("button", {class:"dpadd", onclick:() => {
       m.close();
       const now = new Date(); let st;
-      if (sameDay(d, now)){ st = new Date(now); st.setMinutes(Math.ceil((st.getMinutes() + 1) / 30) * 30, 0, 0); } else { st = new Date(d); st.setHours(9, 0, 0, 0); }
+      if (sameDay(d, logicalToday())){ st = new Date(now); st.setMinutes(Math.ceil((st.getMinutes() + 1) / 30) * 30, 0, 0); } else { st = new Date(d); st.setHours(9, 0, 0, 0); }
       openCreate({start:st, end:addMin(st, SET.dur), allDay:false});
     }}, h("span", null, `${d.getMonth()+1}월 ${d.getDate()}일에 추가`), icon("plus", 20))],
     {cls:"pop daypop", ovCls:"clear"});
@@ -1888,7 +1900,7 @@ function onStageDown(e){
 function startCreateGrid(e, col, touch, dbl){
   const days = viewDays(), d = days[+col.dataset.i];
   const r = col.getBoundingClientRect(), m0 = Math.floor((e.clientY - r.top) / HOUR * 60 / SNAP) * SNAP;
-  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (dbl) openCreate({start:atMin(d, m0), end:atMin(d, m0 + SET.dur), allDay:false}); else if (S.panel) closePanel(); } }}); return; }
+  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (dbl) openCreate({start:dayMin(d, m0), end:dayMin(d, m0 + SET.dur), allDay:false}); else if (S.panel) closePanel(); } }}); return; }
   e.preventDefault();
   let a = m0, b = m0 + SNAP, ghost = null;
   const c = calColor(defaultCalId());
@@ -1898,12 +1910,12 @@ function startCreateGrid(e, col, touch, dbl){
       if (m <= m0){ a = m; b = m0 + SNAP; } else { a = m0; b = Math.max(m, m0 + SNAP); }
       if (!ghost){ ghost = h("div", {class:"ev draft ghost"}); col.append(ghost); }
       ghost.style.cssText = `--c:${c};top:${a/60*HOUR}px;height:${(b-a)/60*HOUR - 2}px;left:1px;width:calc(100% - 3px)`;
-      ghost.textContent = `${fmtT(atMin(d,a))} – ${fmtT(atMin(d,b))}`;
+      ghost.textContent = `${fmtT(dayMin(d,a))} – ${fmtT(dayMin(d,b))}`;
     },
     up(_, moved, cancel){
       if (ghost) ghost.remove(); if (cancel) return;
-      if (moved) openCreate({start:atMin(d,a), end:atMin(d,b), allDay:false});
-      else if (dbl) openCreate({start:atMin(d,m0), end:atMin(d, m0 + SET.dur), allDay:false});
+      if (moved) openCreate({start:dayMin(d,a), end:dayMin(d,b), allDay:false});
+      else if (dbl) openCreate({start:dayMin(d,m0), end:dayMin(d, m0 + SET.dur), allDay:false});
     }
   });
 }
@@ -1947,19 +1959,19 @@ function startEvDrag(e, ev, el, resize){
 function dragTimed(e, ev, el, resize){
   const days = viewDays(), col0 = el.closest(".gcol"), i0 = +col0.dataset.i, day0 = days[i0];
   const pm0 = (e.clientY - col0.getBoundingClientRect().top) / HOUR * 60;
-  const dur = (ev.end - ev.start) / 6e4, sMin = (ev.start - day0) / 6e4;
+  const c0 = dayMin(day0, 0), dur = (ev.end - ev.start) / 6e4, sMin = (ev.start - c0) / 6e4;
   let ns = ev.start, ne = ev.end;
   drag(e, {
     move(p){
       if (resize){
         const m = snap((p.clientY - col0.getBoundingClientRect().top) / HOUR * 60);
-        ne = new Date(Math.max(+ev.start + SNAP*6e4, +atMin(day0, m)));
-        el.style.height = Math.max(((ne - Math.max(+ev.start, +day0)) / 36e5 * HOUR) - 2, 16) + "px";
+        ne = new Date(Math.max(+ev.start + SNAP*6e4, +dayMin(day0, m)));
+        el.style.height = Math.max(((ne - Math.max(+ev.start, +c0)) / 36e5 * HOUR) - 2, 16) + "px";
         el.classList.add("drag"); setMeta(el, ev.start, ne);
       } else {
         const {i, mins, col} = gridPos(p);
         const sm = snap(sMin + (mins - pm0));
-        ns = atMin(days[i], sm); ne = addMin(ns, dur);
+        ns = dayMin(days[i], sm); ne = addMin(ns, dur);
         if (el.parentElement !== col) col.append(el);
         el.classList.add("drag");
         el.style.left = "1px"; el.style.width = "calc(100% - 3px)";
@@ -2167,10 +2179,10 @@ function pasteEvent(){
   // 마우스가 있는 칸에, 없으면 지금 보고 있는 첫날의 같은 시각에
   const slot = S.hoverSlot;
   let start;
-  if (slot && slot.mins != null && !ev.allDay) start = atMin(slot.day, slot.mins);
+  if (slot && slot.mins != null && !ev.allDay) start = dayMin(slot.day, slot.mins);
   else {
     const day = slot ? slot.day : (S.view === "month" ? S.cursor : viewDays()[0]);
-    start = ev.allDay ? sod(day) : atMin(day, ev.start.getHours() * 60 + ev.start.getMinutes());
+    start = ev.allDay ? sod(day) : dayMin(day, relMin(ev.start));
   }
   const end = new Date(+start + dur);
   if (c.cut){ S.clip = null; applyChange(ev, {start, end}); }
@@ -2216,7 +2228,7 @@ function onStageContext(e){
   const slot = S.hoverSlot; if (!slot) return;
   e.preventDefault();
   openMenu(e.clientX, e.clientY, [
-    {label:"여기에 새 일정", key:"C", icon:"plus", run:() => slot.mins != null ? openCreate({start:atMin(slot.day, slot.mins), end:atMin(slot.day, slot.mins + SET.dur), allDay:false}) : openCreate({start:sod(slot.day), end:addDays(sod(slot.day), 1), allDay:true})},
+    {label:"여기에 새 일정", key:"C", icon:"plus", run:() => slot.mins != null ? openCreate({start:dayMin(slot.day, slot.mins), end:dayMin(slot.day, slot.mins + SET.dur), allDay:false}) : openCreate({start:sod(slot.day), end:addDays(sod(slot.day), 1), allDay:true})},
     {label:"붙여넣기", key:`${MOD} V`, disabled:!S.clip, run:pasteEvent},
     {sep:true},
     {label:"빈 시간 공유", key:"S", icon:"copy", run:() => startAvail()}
@@ -2226,9 +2238,9 @@ function onStageContext(e){
 /* ================= panel ================= */
 function quickCreate(){
   if (!defaultCalId()){ toast("쓰기 권한이 있는 캘린더가 없어요"); return; }
-  const now = new Date(), [a,b] = range();
+  const now = new Date(), [a,b] = range(), lt = logicalToday();
   let s;
-  if (now >= a && now < b){ s = new Date(now); s.setMinutes(Math.ceil((s.getMinutes() + 1) / 30) * 30, 0, 0); }
+  if (lt >= a && lt < b){ s = new Date(now); s.setMinutes(Math.ceil((s.getMinutes() + 1) / 30) * 30, 0, 0); }
   else { s = new Date(S.view === "month" ? new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1) : viewDays()[0]); s.setHours(9, 0, 0, 0); }
   openCreate({start:s, end:addMin(s, SET.dur), allDay:false});
   requestAnimationFrame(() => document.querySelector(".ev.draft")?.scrollIntoView({block:"center", behavior:"smooth"}));
@@ -2822,6 +2834,7 @@ function openSettings(){
   const m = modal([
     h("h2", null, "설정"),
     h("div", {class:"setgrid"},
+      row("하루 시작", sel(SET.dayStart, [[0,"자정 (0시)"],[1,"새벽 1시"],[2,"새벽 2시"],[3,"새벽 3시"],[4,"새벽 4시"],[5,"새벽 5시"],[6,"새벽 6시"]], v => { SET.dayStart = +v; S.cursor = logicalToday(); apply(); }, "하루 시작"), "이 시각 전의 일정은 달력에서 전날 칸에 보여요 (실제 날짜는 그대로)"),
       row("주 시작 요일", sel(SET.weekStart, [[0,"일요일"],[1,"월요일"]], v => { SET.weekStart = +v; apply(); }, "주 시작 요일")),
       row("주말", sel(SET.weekends ? 1 : 0, [[1,"표시"],[0,"숨김"]], v => { SET.weekends = v === "1"; apply(); }, "주말")),
       row("시간대", h("button", {class:"btn", onclick:() => { m.close(); openTzPicker(); }}, SET.tzs.length ? `${SET.tzs.length + 1}개 보는 중` : "시간대 추가"), `기본: ${TZ}`),
@@ -2903,10 +2916,10 @@ function exitAvail(){
   renderIdlePanel();
 }
 function availEls(d){
-  const d1 = addDays(d, 1);
-  return S.avail.slots.map((s, i) => [s, i]).filter(([s]) => s.start < d1 && s.end > d).map(([s, i]) => {
-    const a = Math.max(+s.start, +d), b = Math.min(+s.end, +d1);
-    return h("div", {class:"hold", "data-slot":i, title:"클릭하면 빠져요", style:`top:${(a - d) / 36e5 * HOUR}px;height:${(b - a) / 36e5 * HOUR - 2}px`}, `${fmtT(s.start)} – ${fmtT(s.end)}`);
+  const c0 = dayMin(d, 0), d1 = dayMin(d, 1440);
+  return S.avail.slots.map((s, i) => [s, i]).filter(([s]) => s.start < d1 && s.end > c0).map(([s, i]) => {
+    const a = Math.max(+s.start, +c0), b = Math.min(+s.end, +d1);
+    return h("div", {class:"hold", "data-slot":i, title:"클릭하면 빠져요", style:`top:${(a - c0) / 36e5 * HOUR}px;height:${(b - a) / 36e5 * HOUR - 2}px`}, `${fmtT(s.start)} – ${fmtT(s.end)}`);
   });
 }
 function startAvailDrag(e, col){
@@ -2919,11 +2932,11 @@ function startAvailDrag(e, col){
       if (m <= m0){ a = m; b = m0 + SNAP; } else { a = m0; b = Math.max(m, m0 + SNAP); }
       if (!ghost){ ghost = h("div", {class:"hold ghost"}); col.append(ghost); }
       ghost.style.cssText = `top:${a/60*HOUR}px;height:${(b-a)/60*HOUR - 2}px`;
-      ghost.textContent = `${fmtT(atMin(d,a))} – ${fmtT(atMin(d,b))}`;
+      ghost.textContent = `${fmtT(dayMin(d,a))} – ${fmtT(dayMin(d,b))}`;
     },
     up(_, moved, cancel){
       if (ghost) ghost.remove(); if (cancel) return;
-      const s = atMin(d, moved ? a : m0), en = moved ? atMin(d, b) : addMin(s, SET.dur);
+      const s = dayMin(d, moved ? a : m0), en = moved ? dayMin(d, b) : addMin(s, SET.dur);
       S.avail.slots = mergeSlots([...S.avail.slots, {start:s, end:en}]);
       renderStage(); renderAvailPanel();
     }});
@@ -3073,7 +3086,7 @@ document.addEventListener("keydown", e => {
     if (c === "Delete" || c === "Backspace"){ const ev = selEv(); if (ev && !ev.draft) go(() => deleteEvent(ev, {scope:"one", notify: e.shiftKey ? false : null})); return; }
     return;
   }
-  if (e.altKey){ if (c === "KeyT") return go(() => { S.cursor = sod(new Date()); setView("ndays", S.view === "ndays" ? S.nDays : 7); }); return; }
+  if (e.altKey){ if (c === "KeyT") return go(() => { S.cursor = logicalToday(); setView("ndays", S.view === "ndays" ? S.nDays : 7); }); return; }
   switch (c){
     case "KeyT": return go(goToday);
     case "KeyJ": return go(() => jump(1));
@@ -3141,13 +3154,13 @@ setInterval(async () => {
   }
   if (!S.authNeeded && S.cals.length && Date.now() - S.lastSync > 15e3) fetchEvents();
 }, 5000);
-let lastTickDay = ymd(new Date());
+let lastTickDay = ymd(logicalToday());
 setInterval(() => {
   renderStatus();
   if (!S.be || !S.cals.length || S.dragging) return;
   const now = new Date();
-  if (ymd(now) !== lastTickDay){ lastTickDay = ymd(now); renderAll(); return; }
-  const top = (now.getHours()*60 + now.getMinutes()) / 60 * HOUR;
+  if (ymd(logicalToday()) !== lastTickDay){ lastTickDay = ymd(logicalToday()); renderAll(); return; }
+  const top = relMin(now) / 60 * HOUR;
   document.querySelectorAll(".now").forEach(n => n.style.top = top + "px");
   const l = document.querySelector(".nowl"); if (l){ l.style.top = top + "px"; l.textContent = fmtT(now).replace(/^(오전|오후) /, ""); }
   if (!$("#side").contains(document.activeElement)) renderSide();
