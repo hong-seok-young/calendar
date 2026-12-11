@@ -775,7 +775,11 @@ function GoogleBackend(cid){
     if (ev.colorId) body.colorId = ev.colorId;
     const created = await call(email, "POST", `/calendars/${enc(dgid)}/events`, {query:{sendUpdates:"none"}, body});
     try { await call(email, "DELETE", `/calendars/${enc(gid)}/events/${enc(ev.id)}`, {query:{sendUpdates:"none"}}); }
-    catch(e){ await call(email, "DELETE", `/calendars/${enc(dgid)}/events/${enc(created.id)}`, {query:{sendUpdates:"none"}}).catch(() => {}); throw e; }
+    catch(e){
+      // Gmail 예약 일정처럼 지울 수 없는 일정: 한 일에는 남기고, 원래 일정은 이 앱 화면에서만 숨김(같은 iCalUID)
+      if (ev.raw && ev.raw.eventType && ev.raw.eventType !== "default" && ev.ical && (e.status === 400 || e.status === 403)) return {calId:doneUid, id:created.id, kept:true};
+      await call(email, "DELETE", `/calendars/${enc(dgid)}/events/${enc(created.id)}`, {query:{sendUpdates:"none"}}).catch(() => {}); throw e;
+    }
     return {calId:doneUid, id:created.id};
   };
   // 되돌리기: 원래 캘린더(없으면 기본 캘린더)로 옮기고, 새 시간이 있으면 바꿈
@@ -2492,7 +2496,8 @@ async function markDone(ev){
     if (!ok){ renderStage(); return; }
   }
   if (S.panel && S.panel.key === keyOf(ev)) closePanel(true);
-  const move = canEdit(ev) && !ev.recurring && ev.organizerSelf;
+  const plain = !ev.raw || !ev.raw.eventType || ev.raw.eventType === "default";   // Gmail 예약 일정 등은 옮길 수 없음
+  const move = canEdit(ev) && !ev.recurring && ev.organizerSelf && plain;
   const tmp = Object.assign({}, ev, {id:"__done" + rid(), srcId:ev.id, calId:"__done", origCal:ev.calId, doneAt:new Date().toISOString(), pending:true});
   S.doneTmp.push(tmp);
   localRemove(ev); S.sel = null; renderAll();
@@ -2501,6 +2506,7 @@ async function markDone(ev){
   catch(err){ S.doneTmp = S.doneTmp.filter(t => t !== tmp); localAdd(ev); renderAll(); failToast(err); return; }
   if (!calById(r.calId)) await refreshCals();
   tmp.settled = true;
+  if (r.kept){ localAdd(ev); renderAll(); toast(`'${tt(ev)}' 한 일로 보냈어요 · Gmail이 만든 일정이라 Google 캘린더에는 그대로 남아요`); return; }
   offerUndo(`'${tt(ev)}' 한 일로 보냈어요`, () => restoreDone({calId:r.calId, id:r.id, origCal:ev.calId, allDay:ev.allDay, start:ev.start, end:ev.end, title:ev.title}));
 }
 async function restoreDone(dev, ch){
