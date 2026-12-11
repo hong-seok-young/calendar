@@ -796,7 +796,7 @@ function GoogleBackend(cid){
         if (ch && ("start" in ch || "allDay" in ch)) Object.assign(body, timeBody(ch.allDay ?? dev.allDay, ch.start ?? dev.start, ch.end ?? (ch.allDay === false ? addMin(ch.start, SET.dur) : dev.end)));
         await call(email, "PATCH", `/calendars/${enc(dest)}/events/${enc(dev.origId)}`, {query:{sendUpdates:"none"}, body});
         await call(email, "DELETE", `/calendars/${enc(gid)}/events/${enc(dev.id)}`, {query:{sendUpdates:"none"}}).catch(() => {});
-        return email + "|" + dest;
+        return {calId: email + "|" + dest, id: dev.origId};
       } catch(e){ /* 되살릴 수 없으면 복사본을 옮겨 옴 */ }
     }
     try { await call(email, "POST", `/calendars/${enc(gid)}/events/${enc(dev.id)}/move`, {query:{destination:dest, sendUpdates:"none"}}); }
@@ -2644,7 +2644,7 @@ async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, 
   if (quiet) return after;
   if (isUndo){ toast("되돌렸어요"); return after; }
   const undo = Object.keys(before).length ? () => doUpdate(after, before, {scope, notify, isUndo:true}) : null;
-  if (silent){ if (undo){ S.undo.push(undo); if (S.undo.length > 30) S.undo.shift(); } return after; }
+  if (silent){ if (undo) S.undo.push(undo); return after; }
   if (scope === "following"){ toast("이 일정 및 이후 일정을 변경했어요"); return after; }
   offerUndo(scope === "all" ? "모든 반복 일정을 변경했어요" : moving ? `'${calById(ch.calId)?.name || ""}'(으)로 옮겼어요` : "변경했어요", undo);
   return after;
@@ -2717,13 +2717,13 @@ async function rsvp(ev, status){
 }
 function offerUndo(msg, fn){
   if (!fn){ toast(msg); return; }
-  S.undo.push(fn); if (S.undo.length > 30) S.undo.shift();
+  S.undo.push(fn);   // 개수 제한 없음: Ctrl+Z를 누를 때마다 하나씩 거슬러 올라감
   toast(msg, {label:"실행 취소", run:() => { const i = S.undo.lastIndexOf(fn); if (i >= 0) S.undo.splice(i, 1); fn(); }});
 }
-function doUndo(){ const fn = S.undo.pop(); if (fn) fn(); else toast("되돌릴 작업이 없어요"); }
+function doUndo(){ const fn = S.undo.pop(); if (fn) fn(); else toast("더 되돌릴 작업이 없어요"); }
 
 /* ----- 한 일 ----- */
-async function markDone(ev){
+async function markDone(ev, {isUndo = false} = {}){
   if (!ev || ev.draft || ev.pending || !S.be.caps.done || isDoneCal(ev.calId)) return;
   if (ev.recurring && hasGuests(ev) && ev.organizerSelf){
     const ok = await choose("반복 일정의 이 회차를 한 일로 보낼까요?", "이 회차가 캘린더에서 빠지면서 참석자 캘린더에서도 빠져요. 다른 회차는 그대로예요.", [["보내기", true, "pri"]]);
@@ -2740,17 +2740,29 @@ async function markDone(ev){
   catch(err){ S.doneTmp = S.doneTmp.filter(t => t !== tmp); localAdd(ev); renderAll(); failToast(err); return; }
   if (!calById(r.calId)) await refreshCals();
   tmp.settled = true;
+  // 저장이 끝나면 임시 칩을 진짜 항목으로 바꿔 둠 → 다시 읽어 오기 전에도 바로 끌어 내리거나 열 수 있음
+  if (calById(r.calId)){ S.doneTmp = S.doneTmp.filter(t => t !== tmp); localAdd(Object.assign({}, tmp, {calId:r.calId, id:r.id, srcId:"", pending:false, settled:false, origId: move ? "" : ev.id, raw:{}})); renderAll(); }
   if (r.kept){ localAdd(ev); renderAll(); toast(`'${tt(ev)}' 한 일로 보냈어요 · Gmail이 만든 일정이라 Google 캘린더에는 그대로 남아요`); return; }
-  offerUndo(`'${tt(ev)}' 한 일로 보냈어요`, () => restoreDone({calId:r.calId, id:r.id, origCal:ev.calId, allDay:ev.allDay, start:ev.start, end:ev.end, title:ev.title}));
+  if (isUndo){ toast("되돌렸어요"); return; }
+  offerUndo(`'${tt(ev)}' 한 일로 보냈어요`, () => restoreDone({calId:r.calId, id:r.id, origCal:ev.calId, allDay:ev.allDay, start:ev.start, end:ev.end, title:ev.title}, {allDay:ev.allDay, start:ev.start, end:ev.end}, {isUndo:true}));
 }
-async function restoreDone(dev, ch){
+async function restoreDone(dev, ch, {isUndo = false} = {}){
   const full = findDone(keyOf(dev)) || dev;
   if (full.pending) return;
   const home = (full.origCal && calById(full.origCal) && !isDoneCal(full.origCal)) ? full.origCal : defaultCalId();
   const back = home ? Object.assign({}, full, {id:"__back" + rid(), srcId:full.id, calId:home, origCal:"", doneAt:"", pending:true}, ch || {}) : null;
   if (back){ if (ch && ch.allDay === false && !("end" in ch)) back.end = addMin(back.start, SET.dur); S.backTmp.push(back); }
   localRemove(full); renderAll();
-  try { await mutate(() => S.be.restoreDone(full, ch)); if (back) back.settled = true; toast(`'${tt(full)}' 캘린더로 되돌렸어요`); }
+  try {
+    const ret = await mutate(() => S.be.restoreDone(full, ch)); if (back) back.settled = true;
+    const rc = typeof ret === "string" ? ret : ret && ret.calId, rid2 = (ret && ret.id) || full.id;
+    if (back && rc && calById(rc)){ S.backTmp = S.backTmp.filter(t => t !== back); localAdd(Object.assign({}, back, {calId:rc, id:rid2, srcId:"", pending:false, settled:false, raw:{}})); renderAll(); }
+    if (isUndo) toast("되돌렸어요");
+    else offerUndo(`'${tt(full)}' 캘린더로 되돌렸어요`, rc ? async () => {
+      for (let i = 0; i < 20 && !findEv(rc + "::" + rid2); i++) await new Promise(r => setTimeout(r, 300));   // 다시 읽어 올 때까지 잠깐 기다림
+      const e = findEv(rc + "::" + rid2); if (e) markDone(e, {isUndo:true}); else toast("되돌릴 일정을 찾지 못했어요");
+    } : null);
+  }
   catch(err){ if (back) S.backTmp = S.backTmp.filter(t => t !== back); if (findDone(keyOf(full)) === undefined && full.raw) localAdd(full); renderAll(); failToast(err); }
   if (S.donePanel) loadDonePanel();
 }
