@@ -89,7 +89,13 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .next .tm{font-size:12px;color:var(--text2)}
 .next .btn{margin-top:5px;align-self:flex-start}
 .cdot{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
-.cals .hd{font-size:11.5px;color:var(--muted);font-weight:600;padding:0 6px 4px}
+.cals .hd{font-size:11.5px;color:var(--muted);font-weight:600;padding:0 6px 4px;display:flex;align-items:center;gap:6px;min-width:0}
+.cgroup + .cgroup{margin-top:10px}
+.badge.warnb{background:color-mix(in srgb,var(--warn) 22%,var(--bg));color:var(--text);cursor:pointer;white-space:nowrap}
+.addacct{margin-top:6px;color:var(--muted)}
+.acctrow{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px}
+.avatar.sm{width:20px;height:20px;border-radius:6px;font-size:10.5px}
+.lbl2{font-size:12px;font-weight:600;color:var(--text2)}
 .calrow{display:flex;align-items:center;gap:9px;padding:5px 6px;border-radius:6px;cursor:pointer;user-select:none;min-width:0}
 .calrow:hover{background:var(--hover)}
 .cb{width:14px;height:14px;border-radius:4px;border:2px solid var(--c);display:grid;place-items:center;flex:none}
@@ -461,6 +467,7 @@ const visible = id => !S.hidden.has(id);
 const calColor = id => calById(id)?.color || PALETTE[0];
 const evColor = e => (e.colorId && EVCOL[e.colorId]?.[1]) || calColor(e.calId);
 const calWritable = id => { const r = calById(id)?.role; return r === "owner" || r === "writer"; };
+const calLabel = id => { const c = calById(id); if (!c) return ""; return c.acct && new Set(S.cals.map(x => x.acct)).size > 1 ? `${c.name} · ${c.acct}` : c.name; };
 const canEdit = e => e.draft || (calWritable(e.calId) && (e.organizerSelf || e.guestsCanModify));
 const keyOf = e => e.calId + "::" + e.id;
 const hasGuests = e => (e.attendees || []).some(a => !a.self);
@@ -472,6 +479,7 @@ function defaultCalId(){
   return S.cals.find(c => c.primary && calWritable(c.id))?.id || S.cals.find(c => calWritable(c.id))?.id || null;
 }
 
+const gidOf = uid => uid.includes("|") ? uid.slice(uid.indexOf("|") + 1) : uid;
 function norm(raw, calId){
   if (!raw || raw.status === "cancelled") return null;
   if (raw.eventType === "workingLocation" || raw.eventType === "WORKING_LOCATION") return null;
@@ -490,7 +498,8 @@ function norm(raw, calId){
     id: raw.id, calId, title: raw.summary || "", allDay, start, end,
     location: raw.location || "", description: raw.description || "", colorId: raw.colorId || "",
     link: raw.htmlLink || "", attendees, selfStatus: selfA ? selfA.status : "",
-    organizerSelf: !raw.organizer || !!raw.organizer.self || raw.organizer.email === calId,
+    organizerSelf: !raw.organizer || !!raw.organizer.self || raw.organizer.email === gidOf(calId),
+    ical: raw.iCalUID || "",
     guestsCanModify: !!raw.guestsCanModify,
     recurring: !!raw.recurringEventId, recurringEventId: raw.recurringEventId || "",
     meet: typeof meet === "string" && /^https:\/\//.test(meet) ? meet : "",
@@ -511,90 +520,138 @@ function loadGis(){
   });
 }
 
+// 여러 Google 계정을 동시에 연결: 계정마다 토큰을 따로 갖고, 캘린더 ID는 "이메일|캘린더ID"로 구분
 function GoogleBackend(cid){
-  let tok = load("cal.gtoken", null);
-  const be = {name:"google", account: load("cal.ghint", ""),
-    caps:{meet:true, guests:true, rsvp:true, recurrence:true, recurringAll:true, colors:true, search:true, move:true}};
+  let accts = load("cal.gaccts", null);
+  if (!Array.isArray(accts)){
+    const old = load("cal.gtoken", null), hint = load("cal.ghint", "");
+    accts = hint ? [{email:hint, t:(old && old.t) || null, exp:(old && old.exp) || 0}] : [];
+  }
+  const calCache = load("cal.gcals", {}) || {};
+  const saveAccts = () => store("cal.gaccts", accts);
+  const saveCache = () => store("cal.gcals", calCache);
+  const valid = a => !!(a && a.t && a.exp > Date.now() + 60e3);
+  const acctOf = email => accts.find(a => a.email === email);
+  const split = uid => { const i = uid.indexOf("|"); return {email: uid.slice(0, i), gid: uid.slice(i + 1)}; };
   const enc = encodeURIComponent;
-  const authErr = () => Object.assign(new Error("Google 로그인이 필요해요."), {code:"auth"});
-  be.hasToken = () => !!(tok && tok.t && tok.exp > Date.now() + 60e3);
+  const authErr = email => Object.assign(new Error(`${email || "Google"} 로그인이 필요해요.`), {code:"auth", acct:email});
+  const be = {name:"google",
+    caps:{meet:true, guests:true, rsvp:true, recurrence:true, recurringAll:true, colors:true, search:true, move:true, multi:true}};
+  Object.defineProperty(be, "account", {get: () => accts[0] ? accts[0].email : ""});
+  be.accounts = () => accts.map(a => ({email:a.email, ok:valid(a)}));
+  be.expired = () => accts.filter(a => !valid(a)).map(a => a.email);
+  be.hasToken = () => accts.some(valid);
+  be.ready = uid => valid(acctOf(split(uid).email));
   be.ensureLib = loadGis;
-  be.signIn = () => new Promise((res, rej) => {
+
+  async function rawCall(tok, method, path, {query, body} = {}){
+    const url = new URL(API + path);
+    for (const [k,v] of Object.entries(query || {})) if (v != null && v !== "") url.searchParams.set(k, v);
+    const r = await fetch(url, {method, headers: Object.assign({Authorization: "Bearer " + tok}, body ? {"Content-Type":"application/json"} : {}), body: body ? JSON.stringify(body) : undefined});
+    if (r.status === 401) throw Object.assign(new Error("unauthorized"), {status:401});
+    if (r.status === 204) return null;
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error((j && j.error && j.error.message) || `HTTP ${r.status}`), {status: r.status});
+    return j;
+  }
+  async function call(email, method, path, opts){
+    const a = acctOf(email);
+    if (!valid(a)) throw authErr(email);
+    try { return await rawCall(a.t, method, path, opts); }
+    catch(e){ if (e.status === 401){ a.t = null; a.exp = 0; saveAccts(); throw authErr(email); } throw e; }
+  }
+
+  // select: 계정 선택 창을 띄움(계정 추가). hint: 그 계정으로 다시 로그인. 로그인한 계정의 이메일로 resolve
+  be.signIn = ({hint, select} = {}) => new Promise((res, rej) => {
     const go = () => {
       try {
         const tc = google.accounts.oauth2.initTokenClient({
           client_id: cid, scope: SCOPES,
-          callback: r => {
+          callback: async r => {
             if (r.error) return rej(new Error(r.error_description || r.error));
             if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPES.split(" ")))
               return rej(new Error("캘린더 권한을 모두 허용해야 해요. 다시 연결하면서 체크박스를 모두 선택해 주세요."));
-            tok = {t: r.access_token, exp: Date.now() + (+r.expires_in || 3600) * 1000};
-            store("cal.gtoken", tok); res();
+            const tok = {t: r.access_token, exp: Date.now() + (+r.expires_in || 3600) * 1000};
+            try {
+              const prim = await rawCall(tok.t, "GET", "/calendars/primary");
+              const email = prim.id, ex = acctOf(email);
+              if (ex) Object.assign(ex, tok); else accts.push(Object.assign({email}, tok));
+              saveAccts(); res(email);
+            } catch(e){ rej(e); }
           },
           error_callback: er => rej(new Error(
             er && er.type === "popup_closed" ? "로그인 창이 닫혔어요." :
             er && er.type === "popup_failed_to_open" ? "팝업이 차단됐어요. 이 사이트의 팝업을 허용한 뒤 다시 시도해 주세요." :
             "Google 로그인에 실패했어요."))
         });
-        tc.requestAccessToken({prompt: "", login_hint: be.account || undefined});
+        tc.requestAccessToken({prompt: select ? "select_account" : "", login_hint: hint || undefined});
       } catch(e){ rej(e); }
     };
     if (window.google?.accounts?.oauth2) go(); else loadGis().then(go, rej);
   });
-  be.signOut = () => {
-    try { if (tok && tok.t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(tok.t, () => {}); } catch(e){}
-    tok = null; store("cal.gtoken", null); store("cal.ghint", "");
+  // email을 주면 그 계정만, 없으면 모든 계정 연결 해제
+  be.signOut = email => {
+    for (const a of accts.filter(a => !email || a.email === email)){
+      try { if (a.t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(a.t, () => {}); } catch(e){}
+      delete calCache[a.email];
+    }
+    accts = email ? accts.filter(a => a.email !== email) : [];
+    saveAccts(); saveCache(); store("cal.gtoken", null); store("cal.ghint", "");
   };
-  async function call(method, path, {query, body} = {}){
-    if (!be.hasToken()) throw authErr();
-    const url = new URL(API + path);
-    for (const [k,v] of Object.entries(query || {})) if (v != null && v !== "") url.searchParams.set(k, v);
-    const r = await fetch(url, {method, headers: Object.assign({Authorization: "Bearer " + tok.t}, body ? {"Content-Type":"application/json"} : {}), body: body ? JSON.stringify(body) : undefined});
-    if (r.status === 401){ tok = null; store("cal.gtoken", null); throw authErr(); }
-    if (r.status === 204) return null;
-    const j = await r.json().catch(() => null);
-    if (!r.ok) throw Object.assign(new Error((j && j.error && j.error.message) || `HTTP ${r.status}`), {status: r.status});
-    return j;
-  }
+
   const timeBody = (allDay, s, e) => allDay
     ? {start:{date:ymd(s), dateTime:null, timeZone:null}, end:{date:ymd(e), dateTime:null, timeZone:null}}
     : {start:{dateTime:localISO(s), timeZone:TZ, date:null}, end:{dateTime:localISO(e), timeZone:TZ, date:null}};
   const meetReq = () => ({createRequest:{requestId: rid(), conferenceSolutionKey:{type:"hangoutsMeet"}}});
 
   be.listCalendars = async () => {
-    const out = []; let pageToken;
-    do { const j = await call("GET", "/users/me/calendarList", {query:{maxResults:250, pageToken}}); out.push(...(j.items || [])); pageToken = j.nextPageToken; } while (pageToken);
-    const prim = out.find(c => c.primary);
-    if (prim){ be.account = prim.id; store("cal.ghint", prim.id); }
-    return out.filter(c => !c.deleted && !c.hidden)
-      .sort((a,b) => (b.primary?1:0) - (a.primary?1:0))
-      .map(c => ({id:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", role:c.accessRole, primary:!!c.primary, selected:c.selected !== false}));
+    const out = []; let firstErr = null;
+    for (const a of accts){
+      let list = calCache[a.email];
+      if (valid(a)){
+        try {
+          const items = []; let pageToken;
+          do { const j = await call(a.email, "GET", "/users/me/calendarList", {query:{maxResults:250, pageToken}}); items.push(...(j.items || [])); pageToken = j.nextPageToken; } while (pageToken);
+          list = items.filter(c => !c.deleted && !c.hidden)
+            .sort((x,y) => (y.primary ? 1 : 0) - (x.primary ? 1 : 0))
+            .map(c => ({gid:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", role:c.accessRole, primary:!!c.primary, selected:c.selected !== false}));
+          calCache[a.email] = list; saveCache();
+        } catch(e){ if (!isAuth(e)) firstErr = firstErr || e; }
+      }
+      (list || []).forEach(c => out.push(Object.assign({}, c, {id: a.email + "|" + c.gid, acct: a.email, primary: c.primary && a === accts[0]})));
+    }
+    if (!out.length && firstErr) throw firstErr;
+    return out;
   };
-  be.listEvents = async (calId, a, b) => {
+  be.listEvents = async (uid, a, b) => {
+    const {email, gid} = split(uid);
     const items = []; let pageToken, role;
     do {
-      const j = await call("GET", `/calendars/${enc(calId)}/events`, {query:{timeMin:a.toISOString(), timeMax:b.toISOString(), singleEvents:true, orderBy:"startTime", maxResults:2500, pageToken}});
+      const j = await call(email, "GET", `/calendars/${enc(gid)}/events`, {query:{timeMin:a.toISOString(), timeMax:b.toISOString(), singleEvents:true, orderBy:"startTime", maxResults:2500, pageToken}});
       items.push(...(j.items || [])); role = j.accessRole; pageToken = j.nextPageToken;
     } while (pageToken);
     return {items, role};
   };
-  be.create = (calId, f) => {
+  be.create = (uid, f) => {
+    const {email, gid} = split(uid);
     const body = {summary:f.title, ...timeBody(f.allDay, f.start, f.end)};
     for (const k of ["start","end"]) for (const x of Object.keys(body[k])) if (body[k][x] == null) delete body[k][x];
     if (f.location) body.location = f.location;
     if (f.description) body.description = f.description;
     if (f.colorId) body.colorId = f.colorId;
-    if (f.attendees && f.attendees.length) body.attendees = f.attendees.map(email => ({email}));
+    if (f.attendees && f.attendees.length) body.attendees = f.attendees.map(e => ({email:e}));
     if (f.recurrence) body.recurrence = [f.recurrence];
     if (f.meet) body.conferenceData = meetReq();
-    return call("POST", `/calendars/${enc(calId)}/events`, {query:{conferenceDataVersion:1, sendUpdates: body.attendees ? "all" : "none"}, body});
+    return call(email, "POST", `/calendars/${enc(gid)}/events`, {query:{conferenceDataVersion:1, sendUpdates: body.attendees ? "all" : "none"}, body});
   };
   be.update = async (ev, ch, {scope = "one", notify = false} = {}) => {
-    let calId = ev.calId;
+    let {email, gid} = split(ev.calId);
     const sendUpdates = notify ? "all" : "none";
     if (ch.calId && ch.calId !== ev.calId){
-      await call("POST", `/calendars/${enc(calId)}/events/${enc(ev.id)}/move`, {query:{destination: ch.calId, sendUpdates}});
-      calId = ch.calId;
+      const dest = split(ch.calId);
+      if (dest.email !== email) throw new Error("다른 Google 계정의 캘린더로는 옮길 수 없어요.");
+      await call(email, "POST", `/calendars/${enc(gid)}/events/${enc(ev.id)}/move`, {query:{destination: dest.gid, sendUpdates}});
+      gid = dest.gid;
     }
     const target = scope === "all" && ev.recurringEventId ? ev.recurringEventId : ev.id;
     const body = {};
@@ -605,7 +662,7 @@ function GoogleBackend(cid){
     if ("start" in ch || "end" in ch || "allDay" in ch){
       let s = ch.start ?? ev.start, e = ch.end ?? ev.end; const ad = ch.allDay ?? ev.allDay;
       if (scope === "all" && ev.recurringEventId){
-        const master = await call("GET", `/calendars/${enc(calId)}/events/${enc(ev.recurringEventId)}`);
+        const master = await call(email, "GET", `/calendars/${enc(gid)}/events/${enc(ev.recurringEventId)}`);
         const ms = master.start.date ? parseYMD(master.start.date) : new Date(master.start.dateTime);
         const dur = e - s; s = new Date(+ms + (s - ev.start)); e = new Date(+s + dur);
       }
@@ -618,20 +675,25 @@ function GoogleBackend(cid){
     }
     if (ch.meet) body.conferenceData = meetReq();
     if (!Object.keys(body).length) return null;
-    return call("PATCH", `/calendars/${enc(calId)}/events/${enc(target)}`, {query:{conferenceDataVersion:1, sendUpdates}, body});
+    return call(email, "PATCH", `/calendars/${enc(gid)}/events/${enc(target)}`, {query:{conferenceDataVersion:1, sendUpdates}, body});
   };
   be.remove = (ev, {scope = "one", notify = false} = {}) => {
+    const {email, gid} = split(ev.calId);
     const target = scope === "all" && ev.recurringEventId ? ev.recurringEventId : ev.id;
-    return call("DELETE", `/calendars/${enc(ev.calId)}/events/${enc(target)}`, {query:{sendUpdates: notify ? "all" : "none"}});
+    return call(email, "DELETE", `/calendars/${enc(gid)}/events/${enc(target)}`, {query:{sendUpdates: notify ? "all" : "none"}});
   };
   be.rsvp = (ev, status) => {
+    const {email, gid} = split(ev.calId);
     const atts = ((ev.raw && ev.raw.attendees) || []).map(a => a.self ? Object.assign({}, a, {responseStatus: status}) : a);
-    return call("PATCH", `/calendars/${enc(ev.calId)}/events/${enc(ev.id)}`, {query:{sendUpdates:"all"}, body:{attendees: atts}});
+    return call(email, "PATCH", `/calendars/${enc(gid)}/events/${enc(ev.id)}`, {query:{sendUpdates:"all"}, body:{attendees: atts}});
   };
-  be.search = async (q, calIds) => {
+  be.search = async (q, uids) => {
     const now = new Date();
-    const res = await Promise.allSettled(calIds.map(id => call("GET", `/calendars/${enc(id)}/events`, {query:{q, singleEvents:true, orderBy:"startTime", maxResults:25, timeMin:addDays(now,-365).toISOString(), timeMax:addDays(now,365).toISOString()}})
-      .then(j => (j.items || []).map(r => norm(r, id)).filter(Boolean))));
+    const res = await Promise.allSettled(uids.filter(be.ready).map(uid => {
+      const {email, gid} = split(uid);
+      return call(email, "GET", `/calendars/${enc(gid)}/events`, {query:{q, singleEvents:true, orderBy:"startTime", maxResults:25, timeMin:addDays(now,-365).toISOString(), timeMax:addDays(now,365).toISOString()}})
+        .then(j => (j.items || []).map(r => norm(r, uid)).filter(Boolean));
+    }));
     return res.flatMap(r => r.status === "fulfilled" ? r.value : []);
   };
   return be;
@@ -695,8 +757,11 @@ function demoSeed(){
     attendees:[{...ME, organizer:true, responseStatus:"accepted"}, {email:"minji@example.com", displayName:"김민지", responseStatus:"accepted"}, {email:"junho@example.com", displayName:"이준호", responseStatus:"tentative"}, {email:"seoyeon@example.com", displayName:"박서연", responseStatus:"needsAction"}]});
   ev.push({id:id(), calId:"work", summary:"고객사 미팅", location:"강남역", ...T(at(1,14,30), at(1,16)), organizer:{self:true}});
   ev.push({id:id(), calId:"me", summary:"점심 약속", location:"을지로", ...T(at(2,12), at(2,13)), colorId:"5", organizer:{self:true}});
-  ev.push({id:id(), calId:"work", summary:"1:1 미팅", ...T(at(3,16), at(3,16,30)), organizer:{self:true}, hangoutLink:MEET,
+  ev.push({id:id(), calId:"work", summary:"1:1 미팅", iCalUID:"one-on-one@demo", ...T(at(3,16), at(3,16,30)), organizer:{self:true}, hangoutLink:MEET,
     attendees:[{...ME, organizer:true, responseStatus:"accepted"}, {email:"minji@example.com", displayName:"김민지", responseStatus:"accepted"}]});
+  // 같은 일정이 개인 계정 캘린더에도 초대로 들어와 있는 경우 (화면에는 한 번만 보여야 함)
+  ev.push({id:id(), calId:"me", summary:"1:1 미팅", iCalUID:"one-on-one@demo", ...T(at(3,16), at(3,16,30)), organizer:{email:"work@example.com"}, hangoutLink:MEET,
+    attendees:[{email:"work@example.com", organizer:true, responseStatus:"accepted"}, {...ME, responseStatus:"needsAction"}]});
   ev.push({id:id(), calId:"work", summary:"분기 계획 회의", description:"다음 분기 목표 정리", ...T(at(4,10), at(4,11,30)), organizer:{email:"lead@example.com", displayName:"팀장"},
     attendees:[{email:"lead@example.com", displayName:"팀장", organizer:true, responseStatus:"accepted"}, {...ME, responseStatus:"needsAction"}]});
   ev.push({id:id(), calId:"work", summary:"팀 워크숍", location:"가평", ...D(addDays(mon,3), addDays(mon,5)), organizer:{self:true}, transparency:"transparent"});
@@ -709,13 +774,13 @@ function demoSeed(){
   const y = t.getFullYear();
   [[`${y}-12-25`,"기독탄신일"],[`${y+1}-01-01`,"신정"],[`${y}-10-03`,"개천절"],[`${y}-10-09`,"한글날"]]
     .forEach(([d,nm]) => { const s = parseYMD(d); ev.push({id:id(), calId:"holiday", summary:nm, ...D(s, addDays(s,1)), organizer:{email:"holiday"}, transparency:"transparent"}); });
-  return {v:2, cals:[
-    {id:"me", name:"내 캘린더", color:"#3b6ff5", role:"owner", primary:true},
-    {id:"work", name:"업무", color:"#0f9d76", role:"owner"},
-    {id:"holiday", name:"대한민국의 휴일", color:"#e8a317", role:"reader"}], events:ev};
+  return {v:3, cals:[
+    {id:"me", name:"내 캘린더", color:"#3b6ff5", role:"owner", primary:true, acct:"demo@example.com"},
+    {id:"holiday", name:"대한민국의 휴일", color:"#e8a317", role:"reader", acct:"demo@example.com"},
+    {id:"work", name:"업무", color:"#0f9d76", role:"owner", acct:"work@example.com"}], events:ev};
 }
 function DemoBackend(){
-  let db = load("cal.demo", null); if (!db || db.v !== 2) db = demoSeed();
+  let db = load("cal.demo", null); if (!db || db.v !== 3) db = demoSeed();
   const save = () => store("cal.demo", db);
   save();
   const wait = v => new Promise(r => setTimeout(() => r(v), 140));
@@ -726,7 +791,7 @@ function DemoBackend(){
   const MEET = "https://example.com/demo-meeting";
   return {
     name:"demo", account:"demo@example.com",
-    caps:{meet:true, guests:true, rsvp:true, recurrence:false, recurringAll:true, colors:true, search:true, move:true},
+    caps:{meet:true, guests:true, rsvp:true, recurrence:false, recurringAll:true, colors:true, search:true, move:true, multi:true},
     listCalendars: () => wait(clone(db.cals)),
     listEvents: (id, a, b) => wait({items: db.events.filter(x => x.calId === id && rs(x) < b && re(x) > a).map(clone), role: db.cals.find(c => c.id === id)?.role}),
     create(calId, f){
@@ -770,9 +835,21 @@ function DemoBackend(){
 }
 
 /* ================= data ================= */
+// 같은 일정이 여러 계정·캘린더에 있으면(예: 회사 계정이 개인 계정을 초대) 한 번만 보여줌
+const evRank = e => (canEdit(e) ? 2 : 0) + (e.selfStatus ? 1 : 0);
 function allEvents(){
-  const out = [];
-  for (const c of S.cals) if (visible(c.id)) out.push(...(S.events.get(c.id) || []));
+  const out = [], seen = new Map();
+  for (const c of S.cals){
+    if (!visible(c.id)) continue;
+    for (const e of S.events.get(c.id) || []){
+      if (e.ical){
+        const k = e.ical + "|" + (+e.start), i = seen.get(k);
+        if (i !== undefined){ if (evRank(e) > evRank(out[i])) out[i] = e; continue; }
+        seen.set(k, out.length);
+      }
+      out.push(e);
+    }
+  }
   if (S.draft) out.push(S.draft);
   return out;
 }
@@ -795,21 +872,31 @@ async function init(){
   try {
     const cals = await S.be.listCalendars();
     S.cals = cals; S.account = S.be.account || "";
-    if (load("cal.hidden", null) === null){ S.hidden = new Set(cals.filter(c => c.selected === false).map(c => c.id)); store("cal.hidden", [...S.hidden]); }
+    // 처음 보는 캘린더는 Google에서 '숨김'이던 것만 숨긴 상태로 시작
+    const known = new Set(load("cal.known", []) || []);
+    for (const c of cals) if (!known.has(c.id) && c.selected === false) S.hidden.add(c.id);
+    store("cal.known", [...new Set([...known, ...cals.map(c => c.id)])]); store("cal.hidden", [...S.hidden]);
   } catch(e){ S.loading = false; handleErr(e); renderAll(); return; }
-  S.loading = false; S.fetched = null;
+  S.loading = false; S.fetched = null; syncAuth();
+  if (!S.cals.length && S.mode === "google"){ S.authNeeded = true; renderAll(); return; }
   renderAll(); await fetchEvents();
 }
 async function fetchEvents(){
-  if (!S.be || !S.cals.length || S.authNeeded) return;
+  if (!S.be || !S.cals.length) return;
+  syncAuth();
+  if (S.authNeeded && S.mode !== "google") return;
   const [a,b] = range(); const fa = addDays(a, -7), fb = addDays(b, 7);
-  const gen = ++S.gen, mut = S.mut, ids = S.cals.map(c => c.id);
+  // 로그인이 만료된 계정의 캘린더는 건너뛰고 이전에 받은 일정을 유지
+  const ids = S.cals.map(c => c.id).filter(id => !S.be.ready || S.be.ready(id));
+  if (!ids.length){ renderBanner(); renderStatus(); return; }
+  const gen = ++S.gen, mut = S.mut;
   S.loading = true; renderStatus();
   const res = await Promise.allSettled(ids.map(id => S.be.listEvents(id, fa, fb)));
   if (gen !== S.gen) return;
   S.loading = false;
   if (mut !== S.mut || S.pending){ scheduleRefetch(); renderStatus(); return; }
   let err = null; const next = new Map();
+  for (const c of S.cals) if (!ids.includes(c.id)) next.set(c.id, S.events.get(c.id) || []);
   res.forEach((r, i) => {
     const id = ids[i];
     if (r.status === "fulfilled"){
@@ -827,7 +914,7 @@ function ensureRange(){ const [a,b] = range(); if (!S.fetched || a < S.fetched.a
 function errMsg(e){
   if (!e) return "";
   const c = e.code, st = e.status, m = e.message || "";
-  if (c === "auth" || c === "needs_reauth") return "Google 로그인이 만료됐어요. 다시 연결해 주세요.";
+  if (c === "auth" || c === "needs_reauth") return `${e.acct ? e.acct + " " : "Google "}로그인이 만료됐어요. 다시 연결해 주세요.`;
   if (c === "server_not_connected") return "claude.ai에 Google Calendar 커넥터가 연결돼 있지 않아요.";
   if (c === "approval_required" || c === "consent_required" || c === "not_in_manifest") return "이 페이지에서 Google 캘린더 사용 허용이 필요해요.";
   if (st === 403 && /has not been used|disabled|not been enabled/i.test(m)) return "Google Cloud 프로젝트에서 Google Calendar API를 '사용 설정'해 주세요.";
@@ -838,26 +925,42 @@ function errMsg(e){
   return m || "문제가 생겼어요.";
 }
 function isAuth(e){ return e && (e.code === "auth" || e.code === "needs_reauth"); }
-function handleErr(e){ if (isAuth(e)) S.authNeeded = true; else S.error = e; renderBanner(); renderStatus(); }
-function failToast(e){ if (isAuth(e)){ S.authNeeded = true; renderBanner(); renderStatus(); } toast(errMsg(e)); }
+// Google: 만료된 계정이 하나라도 있으면 authNeeded (나머지 계정은 계속 동기화)
+function syncAuth(){ if (S.mode === "google" && S.be && S.be.expired) S.authNeeded = S.be.expired().length > 0; }
+function markAuth(){ if (S.mode === "google") syncAuth(); else S.authNeeded = true; }
+function handleErr(e){ if (isAuth(e)) markAuth(); else S.error = e; renderBanner(); renderStatus(); }
+function failToast(e){ if (isAuth(e)){ markAuth(); renderBanner(); renderStatus(); } toast(errMsg(e)); }
 
 /* ================= connect ================= */
 function startGoogle(){
-  const be = GoogleBackend(clientId());
-  return be.signIn().then(() => {
-    S.be = be; S.mode = "google"; S.authNeeded = false; store("cal.mode", "google");
+  const be = S.mode === "google" && S.be ? S.be : GoogleBackend(clientId());
+  return be.signIn({select:true}).then(() => {
+    S.be = be; S.mode = "google"; store("cal.mode", "google");
     return init();
   });
 }
-function reconnect(){
+function reconnect(email){
   if (S.mode !== "google" || !S.be) return;
-  S.be.signIn().then(() => { S.authNeeded = false; S.error = null; if (S.cals.length) fetchEvents(); else init(); renderAll(); }, e => toast(e.message));
+  S.be.signIn({hint: email}).then(em => { S.error = null; toast(`${em} 다시 연결했어요`); init(); }, e => toast(e.message));
+}
+function addAccount(){
+  if (S.mode !== "google" || !S.be){ toast("Google 계정을 연결하면 여러 계정을 추가할 수 있어요"); return; }
+  S.be.signIn({select:true}).then(em => { toast(`${em} 계정을 연결했어요`); init(); }, e => toast(e.message));
+}
+async function removeAccount(email){
+  if (S.mode !== "google" || !S.be) return;
+  if (S.be.accounts().length <= 1) return disconnect();
+  const ok = await choose(`${email} 연결을 해제할까요?`, "이 계정의 캘린더가 목록에서 빠져요. 캘린더 데이터는 그대로예요.", [["연결 해제", true, "dan"]]);
+  if (!ok) return;
+  closePanel(true); S.be.signOut(email);
+  for (const c of S.cals) if (c.acct === email) S.events.delete(c.id);
+  S.undo = []; toast(`${email} 연결을 해제했어요`); init();
 }
 function startDemo(){ S.be = DemoBackend(); S.mode = "demo"; store("cal.mode", "demo"); init(); }
 async function disconnect(){
   const demo = S.mode === "demo";
-  const ok = await choose(demo ? "데모를 종료할까요?" : "Google 연결을 해제할까요?",
-    demo ? "데모에서 바꾼 내용은 이 브라우저에 남아 있어요." : "이 브라우저에 저장된 로그인 정보를 지우고 권한을 취소해요. 캘린더 데이터는 그대로예요.",
+  const ok = await choose(demo ? "데모를 종료할까요?" : "모든 Google 계정 연결을 해제할까요?",
+    demo ? "데모에서 바꾼 내용은 이 브라우저에 남아 있어요." : "이 브라우저에 저장된 모든 계정의 로그인 정보를 지우고 권한을 취소해요. 캘린더 데이터는 그대로예요.",
     [[demo ? "데모 종료" : "연결 해제", true, "dan"]]);
   if (!ok) return;
   closePanel(true);
@@ -922,10 +1025,30 @@ function renderAll(){
   renderBanner(); renderStage(); renderStatus();
 }
 
+// 연결된 계정 목록: Google은 backend가, 데모는 캘린더의 acct 값으로 만든다
+function acctList(){
+  if (!S.be) return [];
+  if (S.be.accounts) return S.be.accounts();
+  const seen = []; for (const c of S.cals) if (c.acct && !seen.includes(c.acct)) seen.push(c.acct);
+  return seen.length ? seen.map(email => ({email, ok:true})) : (S.be.account ? [{email:S.be.account, ok:true}] : []);
+}
 function renderSide(){
   const side = $("#side");
-  if (side.contains(document.activeElement) && document.activeElement !== document.body){ /* keep focus target */ }
-  const name = S.mode === "demo" ? "데모 캘린더" : (S.account || (S.mode === "mcp" ? "Google 캘린더" : "캘린더"));
+  const accts = acctList();
+  const first = accts[0] ? accts[0].email : (S.mode === "mcp" ? "Google 캘린더" : "캘린더");
+  const name = accts.length > 1 ? `${first} 외 ${accts.length - 1}개` : first;
+  const calRow = c => h("div", {class:"calrow" + (visible(c.id) ? " on" : ""), style:`--c:${c.color}`, role:"checkbox", tabindex:"0",
+    "aria-checked":String(visible(c.id)), title: c.name + " · Alt+클릭: 이 캘린더만 보기",
+    onclick: e => toggleCal(c.id, e.altKey),
+    onkeydown: e => { if (e.key === " " || e.key === "Enter"){ e.preventDefault(); toggleCal(c.id); } }},
+    h("span", {class:"cb"}), h("span", {class:"nm ell"}, c.name), !calWritable(c.id) ? h("span", {class:"ro"}, "읽기 전용") : null);
+  // 계정이 둘 이상이면 계정별로 묶어서 보여줌
+  const groups = accts.length > 1
+    ? accts.map(a => h("div", {class:"cgroup"},
+        h("div", {class:"hd"}, h("span", {class:"ell", title:a.email}, a.email),
+          !a.ok ? h("button", {class:"badge warnb", title:"다시 연결", onclick:() => reconnect(a.email)}, "만료됨 · 다시 연결") : null),
+        S.cals.filter(c => c.acct === a.email).map(calRow)))
+    : [h("div", {class:"hd"}, "캘린더"), S.cals.map(calRow)];
   side.replaceChildren(
     h("div", {class:"acct"},
       h("div", {class:"avatar"}, (name[0] || "C").toUpperCase()),
@@ -936,13 +1059,8 @@ function renderSide(){
     h("button", {class:"btn pri new", onclick:() => quickCreate()}, h("span", null, "+ 새 일정"), h("span", {class:"kbd"}, "C")),
     miniCal(),
     nextUp() || "",
-    h("div", {class:"cals"},
-      h("div", {class:"hd"}, "캘린더"),
-      S.cals.map(c => h("div", {class:"calrow" + (visible(c.id) ? " on" : ""), style:`--c:${c.color}`, role:"checkbox", tabindex:"0",
-        "aria-checked":String(visible(c.id)), title: c.name + " · Alt+클릭: 이 캘린더만 보기",
-        onclick: e => toggleCal(c.id, e.altKey),
-        onkeydown: e => { if (e.key === " " || e.key === "Enter"){ e.preventDefault(); toggleCal(c.id); } }},
-        h("span", {class:"cb"}), h("span", {class:"nm ell"}, c.name), !calWritable(c.id) ? h("span", {class:"ro"}, "읽기 전용") : null))),
+    h("div", {class:"cals"}, groups,
+      S.be.caps.multi ? h("button", {class:"sbtn addacct", onclick:addAccount}, icon("plus"), "Google 계정 추가") : null),
     h("div", {class:"side-foot"},
       h("button", {class:"sbtn", onclick:() => openPalette()}, icon("search"), "검색 및 명령", h("span", {class:"kbd"}, `${MOD} K`)),
       h("button", {class:"sbtn", onclick:copyFree}, icon("copy"), "빈 시간 복사"),
@@ -1006,7 +1124,8 @@ function renderStatus(){
   const el = document.getElementById("sync"); if (!el) return;
   let cls = "dot", txt = "";
   if (S.mode === "demo"){ cls = "dot off"; txt = "데모 데이터"; }
-  else if (S.authNeeded){ cls = "dot err"; txt = "연결 끊김"; }
+  else if (S.authNeeded && !(S.mode === "google" && S.be.hasToken())){ cls = "dot err"; txt = "연결 끊김"; }
+  else if (S.authNeeded){ cls = "dot busy"; txt = "일부 계정 만료" + (S.lastSync ? " · " + ago(S.lastSync) : ""); }
   else if (S.loading && !S.lastSync){ cls = "dot busy"; txt = "불러오는 중…"; }
   else if (S.error){ cls = "dot err"; txt = "동기화 오류"; }
   else if (S.loading){ cls = "dot busy"; txt = "동기화 중…"; }
@@ -1018,7 +1137,11 @@ function renderBanner(){
   const box = $("#banner");
   if (!S.be || !S.cals.length){ box.replaceChildren(); return; }
   if (S.authNeeded && S.mode === "google"){
-    box.replaceChildren(h("div", {class:"banner"}, h("b", null, "Google 로그인이 만료됐어요."), h("span", {class:"note"}, "다시 연결하면 바로 이어서 동기화해요."), h("button", {class:"btn pri sm", onclick:reconnect}, "다시 연결")));
+    const ex = S.be.expired();
+    box.replaceChildren(h("div", {class:"banner"},
+      h("b", null, ex.length === 1 ? `${ex[0]} 로그인이 만료됐어요.` : `${ex.length}개 계정의 로그인이 만료됐어요.`),
+      h("span", {class:"note"}, "다시 연결하면 바로 이어서 동기화해요."),
+      ex.map(em => h("button", {class:"btn pri sm", onclick:() => reconnect(em)}, ex.length === 1 ? "다시 연결" : em))));
     return;
   }
   if (S.error){
@@ -1569,10 +1692,10 @@ function buildPanel(){
   saveBtn.disabled = !creating && !P.dirty;
   const curColor = () => (f.colorId && EVCOL[f.colorId]) ? EVCOL[f.colorId][1] : calColor(f.calId);
   const dot = h("span", {class:"cdot", style:`--c:${curColor()}`});
-  const calName = h("span", {class:"pcal ell"}, calById(f.calId)?.name || "");
+  const calName = h("span", {class:"pcal ell"}, calLabel(f.calId));
   const touch = (stage = true) => {
     P.dirty = true; saveBtn.disabled = false; err.textContent = "";
-    dot.style.setProperty("--c", curColor()); calName.textContent = calById(f.calId)?.name || "";
+    dot.style.setProperty("--c", curColor()); calName.textContent = calLabel(f.calId);
     if (creating && S.draft){
       Object.assign(S.draft, {title:f.title, calId:f.calId, allDay:f.allDay, start:f.start, end:f.end, colorId:f.colorId});
       P.key = S.sel = keyOf(S.draft); if (stage) renderStage();
@@ -1635,9 +1758,15 @@ function buildPanel(){
       recurOpts(f.start).map(([v,l]) => h("option", {value:v, selected: v === f.recurrence || null}, l)))));
   } else if (ev.recurring) body.push(prow("repeat", h("div", {class:"ptext"}, "반복 일정")));
 
-  const calChoices = (creating || (caps.move && !ev.recurring && canEdit(ev))) ? S.cals.filter(c => calWritable(c.id)) : S.cals.filter(c => c.id === f.calId);
+  // 기존 일정은 같은 계정 안의 캘린더로만 옮길 수 있음 (Google API 제약)
+  const evAcct = calById(ev.calId)?.acct;
+  const calChoices = creating ? S.cals.filter(c => calWritable(c.id))
+    : (caps.move && !ev.recurring && canEdit(ev)) ? S.cals.filter(c => calWritable(c.id) && c.acct === evAcct)
+    : S.cals.filter(c => c.id === f.calId);
+  const opt = c => h("option", {value:c.id, selected: c.id === f.calId || null}, c.name);
+  const groupAccts = [...new Set(calChoices.map(c => c.acct).filter(Boolean))];
   body.push(prow("cal", h("select", {class:"inp", "aria-label":"캘린더", disabled: (ro || calChoices.length < 2) || null, onchange: e => { f.calId = e.target.value; touch(); }},
-    calChoices.map(c => h("option", {value:c.id, selected: c.id === f.calId || null}, c.name)))));
+    groupAccts.length > 1 ? groupAccts.map(a => h("optgroup", {label:a}, calChoices.filter(c => c.acct === a).map(opt))) : calChoices.map(opt))));
 
   if (caps.colors && !ro){
     const sw = h("div", {class:"sw", role:"group", "aria-label":"색상"});
@@ -1805,6 +1934,7 @@ function paletteCommands(){
     ["3일 보기", "3", () => setView("ndays", 3), "days", "cal"],
     [SET.weekends ? "주말 숨기기" : "주말 표시", "", () => { SET.weekends = !SET.weekends; saveSet(); afterNav(); }, "weekend", "cal"],
     ["빈 시간 복사 (일정 조율용)", "", copyFree, "free availability 가능", "copy"],
+    ["Google 계정 추가", "", addAccount, "add account 계정 연결 multi", "plus"],
     ["지금 동기화", "R", () => { fetchEvents(); toast("동기화했어요"); }, "refresh sync 새로고침", "refresh"],
     ["설정 열기", `${MOD} ,`, openSettings, "settings preferences", "gear"],
     ["단축키 보기", "?", openKeys, "shortcuts keyboard", "kbd"],
@@ -1891,8 +2021,15 @@ function openSettings(){
   const row = (label, ctl, note) => [h("div", null, h("div", null, label), note ? h("div", {class:"note"}, note) : null), ctl];
   const conn = [];
   if (S.mode === "google"){
-    conn.push(h("div", {class:"note"}, `연결된 계정: ${S.account || "Google"}`));
-    conn.push(h("div", {class:"acts"}, h("button", {class:"btn dan", onclick:() => { m.close(); disconnect(); }}, "Google 연결 해제")));
+    conn.push(h("div", {class:"lbl2"}, "연결된 Google 계정"));
+    for (const a of S.be.accounts()) conn.push(h("div", {class:"acctrow"},
+      h("span", {class:"avatar sm"}, a.email[0].toUpperCase()), h("span", {class:"ell sp", title:a.email}, a.email),
+      a.ok ? h("span", {class:"badge"}, "연결됨") : h("button", {class:"btn sm", onclick:() => { m.close(); reconnect(a.email); }}, "다시 연결"),
+      h("button", {class:"btn sm dan", onclick:() => { m.close(); removeAccount(a.email); }}, "해제")));
+    conn.push(h("div", {class:"acts"},
+      h("button", {class:"btn", onclick:() => { m.close(); addAccount(); }}, icon("plus", 14), "계정 추가"),
+      h("span", {class:"sp"}),
+      h("button", {class:"btn dan", onclick:() => { m.close(); disconnect(); }}, "모두 해제")));
   } else if (S.mode === "demo"){
     conn.push(h("div", {class:"note"}, "지금은 데모 데이터를 보고 있어요. 바꾼 내용은 이 브라우저에만 저장돼요."));
     conn.push(h("div", {class:"acts"},
@@ -1978,11 +2115,16 @@ $("#stage").addEventListener("pointerdown", onStageDown);
 let resizeT;
 addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (!S.dragging) renderStage(); }, 120); });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && S.be && S.cals.length && !S.authNeeded && Date.now() - S.lastSync > 20000) fetchEvents();
+  if (!document.hidden && S.be && S.cals.length && (!S.authNeeded || S.mode === "google") && Date.now() - S.lastSync > 20000) fetchEvents();
 });
 setInterval(() => {
   if (!S.be || document.hidden || S.dragging) return;
-  if (S.mode === "google" && !S.be.hasToken()){ if (!S.authNeeded){ S.authNeeded = true; renderBanner(); renderStatus(); } return; }
+  if (S.mode === "google"){
+    const was = S.authNeeded; syncAuth();
+    if (was !== S.authNeeded){ renderBanner(); renderStatus(); renderSide(); }
+    if (S.be.hasToken() && S.cals.length) fetchEvents();
+    return;
+  }
   if (!S.authNeeded && S.cals.length) fetchEvents();
 }, 45000);
 let lastTickDay = ymd(new Date());
@@ -2008,7 +2150,7 @@ setInterval(() => {
   if (mode === "google" && clientId()){
     const be = GoogleBackend(clientId()); S.be = be; S.mode = "google"; S.account = be.account;
     if (location.protocol !== "file:") loadGis().catch(() => {});
-    if (be.hasToken()) return init();
+    if (be.accounts().length) return init();   // 만료된 계정은 저장해 둔 캘린더 목록으로 보여주고 배너로 재연결 안내
     S.authNeeded = true; renderAll(); return;
   }
   renderAll();
