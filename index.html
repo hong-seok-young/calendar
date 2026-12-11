@@ -1218,7 +1218,7 @@ async function fetchEvents(){
   const res = await Promise.allSettled(ids.map(id => S.be.listEvents(id, fa, fb)));
   if (gen !== S.gen) return;
   S.loading = false;
-  if (mut !== S.mut || S.pending){ scheduleRefetch(); renderStatus(); return; }
+  if (mut !== S.mut || S.pending || modals.some(m => m.box.querySelector(".acts"))){ scheduleRefetch(1500); renderStatus(); return; }
   let err = null; const next = new Map();
   for (const c of S.cals) if (!ids.includes(c.id)) next.set(c.id, S.events.get(c.id) || []);
   res.forEach((r, i) => {
@@ -1232,7 +1232,7 @@ async function fetchEvents(){
   S.events = next; S.fetched = {a:fa, b:fb};
   if (S.panel && S.panel.needsReload && !S.panel.dirty){ const fresh = findEv(S.panel.key); if (fresh){ S.panel.needsReload = false; openPanel("edit", fresh); } }
   if (err) handleErr(err); else { S.error = null; S.lastSync = Date.now(); }
-  if (S.dragging) S.needRender = true; else renderAll();
+  if (S.dragging || modals.length) S.needRender = true; else renderAll();
 }
 function ensureRange(){ const [a,b] = range(); if (!S.fetched || a < S.fetched.a || b > S.fetched.b) fetchEvents(); }
 
@@ -2105,6 +2105,25 @@ function localPatch(ev, ch){
   if ("reminders" in ch) p.reminders = ch.reminders;
   return p;
 }
+// 반복 일정 여러 회차를 화면에서 바로 바꿈 (모두 / 이 일정 및 이후)
+function localSeries(ev, ch, p, scope){
+  const timeChange = "start" in ch || "end" in ch || "allDay" in ch;
+  const s = ch.start ?? ev.start, delta = s - ev.start, dur = (ch.end ?? ev.end) - s;
+  const rest = Object.assign({}, p); delete rest.start; delete rest.end; delete rest.allDay;
+  for (const [k, arr] of S.events){
+    S.events.set(k, arr.map(x => {
+      if (x.recurringEventId !== ev.recurringEventId || (scope === "following" && x.start < ev.start)) return x;
+      const y = Object.assign({}, x, rest);
+      if (timeChange){
+        const ns = new Date(+x.start + delta);
+        y.start = ("allDay" in ch && ch.allDay) ? sod(ns) : ns;
+        y.end = ("allDay" in ch && ch.allDay) ? addDays(sod(ns), 1) : new Date(+ns + dur);
+        if ("allDay" in ch) y.allDay = ch.allDay;
+      }
+      return y;
+    }));
+  }
+}
 // 성공하면 바뀐 일정 객체를, 실패하면 false를 돌려준다. silent: 알림(토스트) 없이 저장(자동 저장용)
 async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, silent = false} = {}){
   const before = {}; for (const k of UNDO_KEYS) if (k in ch) before[k] = ev[k] ?? "";
@@ -2112,7 +2131,9 @@ async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, 
   if (moving) before.calId = ev.calId;
   const p = localPatch(ev, ch);
   const after = Object.assign({}, ev, p, moving ? {calId: ch.calId} : {});
+  const snapshot = scope !== "one" ? new Map([...S.events].map(([k,v]) => [k, v.slice()])) : null;
   if (scope === "one"){ if (moving){ localRemove(ev); localAdd(after); } else localReplace(ev, p); }
+  else localSeries(ev, ch, p, scope);
   if (S.sel === keyOf(ev)) S.sel = keyOf(after);
   // 열려 있는 상세 패널이 이 일정이고 편집 중이 아니면 새 값으로 다시 그림 (끌어서 옮긴 경우 등)
   if (!silent && S.panel && S.panel.mode === "edit" && S.panel.key === keyOf(ev) && !S.panel.dirty){ openPanel("edit", after); }
@@ -2120,6 +2141,7 @@ async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, 
   try { await mutate(() => S.be.update(ev, ch, {scope, notify})); }
   catch(err){
     if (scope === "one"){ if (moving){ localRemove(after); localAdd(ev); } else localPut(ev.calId, ev.id, ev); }
+    else if (snapshot) S.events = snapshot;
     renderAll(); failToast(err); return false;
   }
   if (isUndo){ toast("되돌렸어요"); return after; }
@@ -2660,7 +2682,8 @@ function modal(content, {cls = "dlg", ovCls = "", onClose} = {}){
   const box = h("div", {class:cls, role:"dialog", "aria-modal":"true"}, content);
   const ov = h("div", {class:"ov " + ovCls}, box);
   ov.addEventListener("mousedown", e => { if (e.target === ov) m.close(); });
-  const m = {ov, box, close(v){ const i = modals.indexOf(m); if (i < 0) return; modals.splice(i, 1); ov.remove(); if (onClose) onClose(v); }};
+  const m = {ov, box, close(v){ const i = modals.indexOf(m); if (i < 0) return; modals.splice(i, 1); ov.remove(); if (onClose) onClose(v);
+    if (S.needRender && !modals.length && !S.dragging){ S.needRender = false; renderAll(); } }};
   modals.push(m); document.body.append(ov);
   return m;
 }
