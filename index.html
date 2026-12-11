@@ -145,7 +145,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .seg{display:inline-flex;background:var(--hover);border-radius:8px;padding:2px;gap:2px;margin-left:6px}
 .seg button{height:26px;padding:0 11px;border-radius:6px;color:var(--text2);font-size:12.5px}
 .seg button[aria-pressed=true]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.14)}
-.search{color:var(--muted);min-width:170px;justify-content:space-between}
+.search{color:var(--muted);min-width:170px;gap:6px}
+.search .lbl{flex:1;text-align:left}
 .sync{font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;margin-right:8px;white-space:nowrap}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
 .dot.busy{background:var(--warn)}.dot.off{background:var(--muted)}.dot.err{background:var(--red)}
@@ -228,7 +229,9 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .ev.sh{padding-top:0;padding-bottom:0;display:flex;align-items:center}
 .ev.sh .t{white-space:nowrap}
 .ev.sh .m{display:inline;margin-left:4px;font-weight:400}
+.ev:not(.sel):not(.draft),.bar:not(.sel):not(.draft){touch-action:pan-y}
 .ev .rz{position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize}
+.ev.sh .rz{height:3px}
 .past{opacity:.55}
 .ev.sel,.bar.sel{background:var(--c);color:var(--tc);box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:5;opacity:1}
 .ev.sel .m{color:inherit;opacity:.85}
@@ -390,8 +393,10 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0;width:100%}
   .side{position:fixed;left:0;top:0;bottom:0;width:264px;z-index:30;box-shadow:var(--shadow)}
   #panel.open{position:fixed;right:0;top:0;bottom:0;width:min(360px,100%);z-index:35;box-shadow:var(--shadow)}
   .pin{width:min(360px,100vw)}
-  .search .lbl,.sync .tx,.top .wk{display:none}
-  .search{min-width:0}
+  #app,#app.noside{grid-template-rows:minmax(0,1fr)}
+  #panel:not(.open){display:none}
+  .search .lbl,.search .kbd,.sync .tx,.top .wk{display:none}
+  .search{min-width:0;padding:0 9px}
   .top{gap:2px;padding:8px}
   .top h1{font-size:16px;margin:0 4px}
 }
@@ -568,9 +573,10 @@ function load(k, d){ try { const v = localStorage.getItem(k); return v == null ?
 const rid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 /* ================= settings & state ================= */
-const SET = Object.assign({dayStart:4, weekStart:0, weekends:true, tz2:"", tzs:[], dur:30, workStart:9, workEnd:18, theme:"system",
+const SET = Object.assign({dayStart:4, weekStart:1, weekends:true, tz2:"", tzs:[], dur:30, workStart:9, workEnd:18, theme:"system",
   timeFmt:"12", showDeclined:true, weekNums:true, hour:48, notify:0, allDayCollapsed:false, calColors:{}}, load("cal.set", {}));
 if (SET.tz2 && !SET.tzs.length){ SET.tzs = [SET.tz2]; } SET.tz2 = "";   // 예전 '보조 시간대' 설정을 여러 시간대 목록으로 옮김
+if (!SET.mon1){ SET.weekStart = 1; SET.mon1 = true; store("cal.set", SET); }   // 한 주는 월요일부터 (한 번만)
 if (!SET.dur30){ SET.dur = 30; SET.dur30 = true; store("cal.set", SET); }   // 기본 일정 길이를 30분으로 (한 번만)
 HOUR = clamp(+SET.hour || 48, 24, 120);
 document.documentElement.style.setProperty("--hour", HOUR + "px");
@@ -629,6 +635,30 @@ function defaultCalId(){
 }
 
 const gidOf = uid => uid.includes("|") ? uid.slice(uid.indexOf("|") + 1) : uid;
+// 반복 일정을 다른 날로 옮기면 반복 규칙도 같이 옮긴다: 요일(BYDAY)·날짜(BYMONTHDAY)·끝나는 날(UNTIL)
+// dayShift: 옮긴 날 수, deltaMs: 옮긴 시간(ms), ns: 새 시작 시각
+function shiftRule(rule, dayShift, deltaMs, ns){
+  if (!rule || !rule.startsWith("RRULE:") || (!dayShift && !deltaMs)) return rule;
+  const WD = ["SU","MO","TU","WE","TH","FR","SA"];
+  return "RRULE:" + rule.slice(6).split(";").map(kv => {
+    const i = kv.indexOf("="); if (i < 0) return kv;
+    const k = kv.slice(0, i); let v = kv.slice(i + 1);
+    if (k === "BYDAY" && dayShift){
+      v = v.split(",").map(d => {
+        const m = /^([+-]?\d*)(SU|MO|TU|WE|TH|FR|SA)$/.exec(d); if (!m) return d;
+        const wd = WD[((WD.indexOf(m[2]) + dayShift) % 7 + 7) % 7];
+        const ord = m[1] && +m[1] > 0 ? String(Math.ceil(ns.getDate() / 7)) : m[1];   // "둘째 목요일" 같은 규칙은 새 날짜 기준으로
+        return ord + wd;
+      }).join(",");
+    } else if (k === "BYMONTHDAY" && dayShift && /^\d+$/.test(v)) v = String(ns.getDate());
+    else if (k === "UNTIL"){
+      let m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(v);
+      if (m && deltaMs){ const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) + deltaMs); v = d.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z"); }
+      else if ((m = /^(\d{4})(\d\d)(\d\d)$/.exec(v)) && dayShift){ const d = new Date(+m[1], +m[2] - 1, +m[3] + dayShift); v = ymd(d).replace(/-/g, ""); }
+    }
+    return k + "=" + v;
+  }).join(";");
+}
 function norm(raw, calId){
   if (!raw || raw.status === "cancelled") return null;
   if (raw.eventType === "workingLocation" || raw.eventType === "WORKING_LOCATION") return null;
@@ -649,8 +679,10 @@ function norm(raw, calId){
     link: raw.htmlLink || "", attendees, selfStatus: selfA ? selfA.status : "",
     organizerSelf: !raw.organizer || !!raw.organizer.self || raw.organizer.email === gidOf(calId),
     ical: raw.iCalUID || "",
+    doneIcal: (raw.extendedProperties && raw.extendedProperties.private && raw.extendedProperties.private.origIcal) || "",
     origCal: (() => { const o = raw.extendedProperties && raw.extendedProperties.private && raw.extendedProperties.private.origCal; return o ? (calId.includes("|") ? calId.slice(0, calId.indexOf("|") + 1) + o : o) : ""; })(),
     doneAt: (raw.extendedProperties && raw.extendedProperties.private && raw.extendedProperties.private.doneAt) || "",
+    origId: (raw.extendedProperties && raw.extendedProperties.private && raw.extendedProperties.private.origId) || "",
     guestsCanModify: !!raw.guestsCanModify,
     recurring: !!raw.recurringEventId, recurringEventId: raw.recurringEventId || "",
     meet: typeof meet === "string" && /^https:\/\//.test(meet) ? meet : "",
@@ -683,7 +715,9 @@ function GoogleBackend(cid){
   const saveCache = () => store("cal.gcals", calCache);
   const valid = a => !!(a && a.t && a.exp > Date.now() + 60e3);
   const acctOf = email => accts.find(a => a.email === email);
-  const split = uid => { const i = uid.indexOf("|"); return {email: uid.slice(0, i), gid: uid.slice(i + 1)}; };
+  const BDAY = "#birthday";   // 계정마다 보여주는 '생일' 캘린더 (Google에는 기본 캘린더 안의 생일 일정으로 들어 있음)
+  const isBday = uid => uid.endsWith("|" + BDAY);
+  const split = uid => { const i = uid.indexOf("|"), g = uid.slice(i + 1); return {email: uid.slice(0, i), gid: g === BDAY ? "primary" : g}; };
   const enc = encodeURIComponent;
   const authErr = email => Object.assign(new Error(`${email || "Google"} 로그인이 필요해요.`), {code:"auth", acct:email});
   const be = {name:"google",
@@ -699,7 +733,7 @@ function GoogleBackend(cid){
   be.hasToken = () => accts.some(usable);
   // 캘린더 색·표시를 Google에 저장할 권한이 있는지 (예전에 로그인한 계정은 없음)
   const canList = a => !!a && (a.scope || "").split(" ").some(x => x === LIST_SCOPE || x === "https://www.googleapis.com/auth/calendar");
-  be.canWriteList = uid => canList(acctOf(uid.includes("|") ? split(uid).email : uid));
+  be.canWriteList = uid => !isBday(uid) && canList(acctOf(uid.includes("|") ? split(uid).email : uid));
   const hasAll = a => !!a && SCOPES.split(" ").every(sc => (a.scope || "").split(" ").some(x => x === sc || x === "https://www.googleapis.com/auth/calendar"));
   be.needsScope = () => accts.filter(a => usable(a) && !hasAll(a)).map(a => a.email);
   be.patchCalendar = (uid, body) => {
@@ -707,6 +741,7 @@ function GoogleBackend(cid){
     if (!canList(acctOf(email))) return Promise.reject(Object.assign(new Error("캘린더 목록을 바꿀 권한이 없어요. 한 번 다시 로그인해 주세요."), {code:"scope", acct:email}));
     return call(email, "PATCH", `/users/me/calendarList/${enc(gid)}`, {query:{colorRgbFormat:true}, body});
   };
+  be.revive = (ev) => { const {email, gid} = split(ev.calId); return call(email, "PATCH", `/calendars/${enc(gid)}/events/${enc(ev.id)}`, {query:{sendUpdates:"none"}, body:{status:"confirmed"}}); };
   be.getEvent = (uid, id) => { const {email, gid} = split(uid); return call(email, "GET", `/calendars/${enc(gid)}/events/${enc(id)}`); };
   // ----- '한 일' 보관함: 계정마다 이 앱이 만든 숨김 캘린더 하나 -----
   be.ensureDoneCal = async email => {
@@ -733,7 +768,7 @@ function GoogleBackend(cid){
       await call(email, "PATCH", `/calendars/${enc(dgid)}/events/${enc(ev.id)}`, {query:{sendUpdates:"none"}, body:{extendedProperties:{private:priv}}});
       return {calId:doneUid, id:ev.id};
     }
-    const body = {summary:ev.title, ...timeBody(ev.allDay, ev.start, ev.end), extendedProperties:{private:Object.assign(priv, {origId:ev.id})}};
+    const body = {summary:ev.title, ...timeBody(ev.allDay, ev.start, ev.end), extendedProperties:{private:Object.assign(priv, {origId:ev.id}, ev.ical ? {origIcal:ev.ical} : {})}};
     for (const k of ["start","end"]) for (const x of Object.keys(body[k])) if (body[k][x] == null) delete body[k][x];
     if (ev.description) body.description = ev.description;
     if (ev.location) body.location = ev.location;
@@ -747,6 +782,15 @@ function GoogleBackend(cid){
   be.restoreDone = async (dev, ch) => {
     const {email, gid} = split(dev.calId);
     let dest = dev.origCal ? split(dev.origCal).gid : email;
+    if (dev.origId){
+      try {
+        const body = {status:"confirmed"};
+        if (ch && ("start" in ch || "allDay" in ch)) Object.assign(body, timeBody(ch.allDay ?? dev.allDay, ch.start ?? dev.start, ch.end ?? (ch.allDay === false ? addMin(ch.start, SET.dur) : dev.end)));
+        await call(email, "PATCH", `/calendars/${enc(dest)}/events/${enc(dev.origId)}`, {query:{sendUpdates:"none"}, body});
+        await call(email, "DELETE", `/calendars/${enc(gid)}/events/${enc(dev.id)}`, {query:{sendUpdates:"none"}}).catch(() => {});
+        return email + "|" + dest;
+      } catch(e){ /* 되살릴 수 없으면 복사본을 옮겨 옴 */ }
+    }
     try { await call(email, "POST", `/calendars/${enc(gid)}/events/${enc(dev.id)}/move`, {query:{destination:dest, sendUpdates:"none"}}); }
     catch(e){ if (dest === email) throw e; dest = email; await call(email, "POST", `/calendars/${enc(gid)}/events/${enc(dev.id)}/move`, {query:{destination:dest, sendUpdates:"none"}}); }
     if (ch && ("start" in ch || "allDay" in ch)){
@@ -900,18 +944,20 @@ function GoogleBackend(cid){
         } catch(e){ if (!isAuth(e)) firstErr = firstErr || e; }
       }
       (list || []).forEach(c => out.push(Object.assign({}, c, {id: a.email + "|" + c.gid, acct: a.email, primary: c.primary && a === accts[0], color: uiColor(c.color)})));
+      if (list && list.some(c => c.primary)) out.push({id: a.email + "|" + BDAY, gid: BDAY, acct: a.email, name: "생일", color: "#7cb342", colorId: "", role: "reader", primary: false, selected: true, done: false, virtual: true});
     }
     if (!out.length && firstErr) throw firstErr;
     return out;
   };
   be.listEvents = async (uid, a, b) => {
-    const {email, gid} = split(uid);
+    const {email, gid} = split(uid), bday = isBday(uid);
     const items = []; let pageToken, role;
     do {
-      const j = await call(email, "GET", `/calendars/${enc(gid)}/events`, {query:{timeMin:a.toISOString(), timeMax:b.toISOString(), singleEvents:true, orderBy:"startTime", maxResults:2500, pageToken}});
+      const j = await call(email, "GET", `/calendars/${enc(gid)}/events`, {query:{timeMin:a.toISOString(), timeMax:b.toISOString(), singleEvents:true, orderBy:"startTime", maxResults:2500, pageToken, eventTypes: bday ? "birthday" : undefined}});
       items.push(...(j.items || [])); role = j.accessRole; pageToken = j.nextPageToken;
     } while (pageToken);
-    return {items, role};
+    if (bday) return {items, role:"reader"};
+    return {items: items.filter(x => x.eventType !== "birthday"), role};
   };
   be.create = (uid, f) => {
     const {email, gid} = split(uid);
@@ -946,8 +992,9 @@ function GoogleBackend(cid){
     const next = Object.assign({}, parts);
     if (parts.COUNT){
       // 남은 횟수 = 전체 횟수 - 이 회차 전까지 지난 횟수
-      const j = await call(email, "GET", `/calendars/${enc(gid)}/events/${enc(master.id)}/instances`, {query:{timeMax:os.toISOString(), maxResults:2500}});
-      next.COUNT = String(Math.max(1, +parts.COUNT - (j.items || []).length));
+      const j = await call(email, "GET", `/calendars/${enc(gid)}/events/${enc(master.id)}/instances`, {query:{timeMax:addDays(os, 1).toISOString(), maxResults:2500, showDeleted:true}});
+      const before = (j.items || []).filter(x => { const o = x.originalStartTime || x.start || {}; const t = o.date ? parseYMD(o.date) : new Date(o.dateTime); return t < os; }).length;
+      next.COUNT = String(Math.max(1, +parts.COUNT - before));
       delete parts.COUNT;
     }
     parts.UNTIL = allDay ? ymd(addDays(os, -1)).replace(/-/g, "") : new Date(+os - 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
@@ -969,7 +1016,7 @@ function GoogleBackend(cid){
       if (atts.length) body.attendees = atts.map(a => ({email:a.email, optional:a.optional, responseStatus:a.responseStatus, resource:a.resource}));
       if (ch.meet) body.conferenceData = meetReq();
       else if (master.conferenceData && master.conferenceData.conferenceId) body.conferenceData = {conferenceId:master.conferenceData.conferenceId, conferenceSolution:master.conferenceData.conferenceSolution, entryPoints:master.conferenceData.entryPoints};
-      const newRule = "recurrence" in ch ? ch.recurrence : toRule(next);
+      const newRule = "recurrence" in ch ? ch.recurrence : shiftRule(toRule(next), dayDiff(s, os), s - os, s);
       if (newRule) body.recurrence = [newRule];
       created = await call(email, "POST", `/calendars/${enc(gid)}/events`, {query:{conferenceDataVersion:1, sendUpdates}, body});
     }
@@ -987,6 +1034,12 @@ function GoogleBackend(cid){
       if (r !== "all") return r;
       scope = "all";
     }
+    if (scope === "all" && ev.recurringEventId && ch.recurrence){
+      const o = (ev.raw && (ev.raw.originalStartTime || ev.raw.start)) || {};
+      const m = await be.getEvent(ev.calId, ev.recurringEventId);
+      const day = x => x.date || (x.dateTime ? ymd(new Date(x.dateTime)) : "");
+      if (day(o) && day(m.start) !== day(o)){ const r = await splitSeries(ev, ch, {notify}); if (r !== "all") return r; }
+    }
     let {email, gid} = split(ev.calId);
     const sendUpdates = notify ? "all" : "none";
     if (ch.calId && ch.calId !== ev.calId){
@@ -1001,12 +1054,17 @@ function GoogleBackend(cid){
     if ("location" in ch) body.location = ch.location;
     if ("description" in ch) body.description = ch.description;
     if ("colorId" in ch) body.colorId = ch.colorId || null;
-    if ("start" in ch || "end" in ch || "allDay" in ch){
+    const offAll = scope === "all" && ev.recurringEventId && ch.recurrence === "";   // 반복 끄기: 보고 있던 이 회차 하나만 남김
+    if ("start" in ch || "end" in ch || "allDay" in ch || offAll){
       let s = ch.start ?? ev.start, e = ch.end ?? ev.end; const ad = ch.allDay ?? ev.allDay;
-      if (scope === "all" && ev.recurringEventId){
+      if (scope === "all" && ev.recurringEventId && !offAll){
         const master = await call(email, "GET", `/calendars/${enc(gid)}/events/${enc(ev.recurringEventId)}`);
         const ms = master.start.date ? parseYMD(master.start.date) : new Date(master.start.dateTime);
-        const dur = e - s; s = new Date(+ms + (s - ev.start)); e = new Date(+s + dur);
+        const dur = e - s, delta = s - ev.start; s = new Date(+ms + delta); e = new Date(+s + dur);
+        if (!("recurrence" in ch) && delta){
+          const rules = master.recurrence || [], moved = rules.map(r => shiftRule(r, dayDiff(s, ms), delta, s));
+          if (moved.join("\n") !== rules.join("\n")) body.recurrence = moved;
+        }
       }
       Object.assign(body, timeBody(ad, s, e));
     }
@@ -1040,7 +1098,7 @@ function GoogleBackend(cid){
   };
   // 마지막 확인 뒤에 바뀐(추가·수정·삭제된) 일정이 있는지만 가볍게 확인
   be.changedSince = async (uids, a, b, since) => {
-    const res = await Promise.allSettled(uids.filter(be.ready).map(uid => {
+    const res = await Promise.allSettled(uids.filter(u => be.ready(u) && !isBday(u)).map(uid => {
       const {email, gid} = split(uid);
       return call(email, "GET", `/calendars/${enc(gid)}/events`, {query:{timeMin:a.toISOString(), timeMax:b.toISOString(), updatedMin:new Date(since).toISOString(), singleEvents:true, maxResults:1, fields:"items(id)"}})
         .then(j => (j.items || []).length > 0);
@@ -1049,10 +1107,10 @@ function GoogleBackend(cid){
   };
   be.search = async (q, uids) => {
     const now = new Date();
-    const res = await Promise.allSettled(uids.filter(be.ready).map(uid => {
+    const res = await Promise.allSettled(uids.filter(u => be.ready(u) && !isBday(u)).map(uid => {
       const {email, gid} = split(uid);
       return call(email, "GET", `/calendars/${enc(gid)}/events`, {query:{q, singleEvents:true, orderBy:"startTime", maxResults:25, timeMin:addDays(now,-365).toISOString(), timeMax:addDays(now,365).toISOString()}})
-        .then(j => (j.items || []).map(r => norm(r, uid)).filter(Boolean));
+        .then(j => (j.items || []).map(r => norm(r, r.eventType === "birthday" ? email + "|" + BDAY : uid)).filter(Boolean));
     }));
     return res.flatMap(r => r.status === "fulfilled" ? r.value : []);
   };
@@ -1219,12 +1277,14 @@ function DemoBackend(){
 // 같은 일정이 여러 계정·캘린더에 있으면(예: 회사 계정이 개인 계정을 초대) 한 번만 보여줌
 const evRank = e => (canEdit(e) ? 2 : 0) + (e.selfStatus ? 1 : 0);
 function allEvents(){
-  const out = [], seen = new Map();
+  const out = [], seen = new Map(), doneKeys = new Set();
+  for (const d of doneEvents()){ const k = d.doneIcal || d.ical; if (k) doneKeys.add(k + "|" + (+d.start)); }
   for (const c of S.cals){
     if (!visible(c.id) || c.done) continue;
     for (const e of S.events.get(c.id) || []){
       if (!SET.showDeclined && e.selfStatus === "declined") continue;
       if (e.ical){
+        if (doneKeys.has(e.ical + "|" + (+e.start))) continue;
         const k = e.ical + "|" + (+e.start), i = seen.get(k);
         if (i !== undefined){ if (evRank(e) > evRank(out[i])) out[i] = e; continue; }
         seen.set(k, out.length);
@@ -1232,22 +1292,36 @@ function allEvents(){
       out.push(e);
     }
   }
+  for (const b of S.backTmp) if (visible(b.calId) && !out.some(e => e.id === b.srcId || e.id === b.origId)) out.push(b);
   if (S.draft) out.push(S.draft);
   return out;
 }
 const findEv = key => allEvents().find(e => keyOf(e) === key);
 // '한 일' 보관함에 있는 일정들 (표시 여부와 상관없이)
 const isDoneCal = id => !!(calById(id) && calById(id).done);
-function doneEvents(){ const out = []; for (const c of S.cals) if (c.done) out.push(...(S.events.get(c.id) || [])); return out; }
+// 저장 중인 한 일(doneTmp)·되돌리는 중인 일정(backTmp)은 Google 값이 들어올 때까지 화면에 먼저 보여 줌
+S.doneTmp = []; S.backTmp = [];
+function doneEvents(){
+  const out = []; for (const c of S.cals) if (c.done) out.push(...(S.events.get(c.id) || []));
+  const ids = new Set(out.flatMap(e => [e.id, e.origId]).filter(Boolean));
+  for (const t of S.doneTmp) if (!ids.has(t.srcId) && !S.backTmp.some(b => b.srcId === t.id)) out.push(t);
+  return out;
+}
+// 저장이 끝난(settled) 임시 항목은, 그 뒤에 새로 읽어 온 값이 들어오면 정리
+function dropSettledTmp(){ S.doneTmp = S.doneTmp.filter(t => !t.settled); S.backTmp = S.backTmp.filter(t => !t.settled); }
 const findDone = key => doneEvents().find(e => keyOf(e) === key);
 function localPut(calId, id, obj){ const arr = S.events.get(calId); if (!arr) return; const i = arr.findIndex(x => x.id === id); if (i >= 0) arr[i] = obj; }
 function localReplace(ev, patch){ const arr = S.events.get(ev.calId); if (!arr) return null; const i = arr.findIndex(x => x.id === ev.id); if (i < 0) return null; arr[i] = Object.assign({}, arr[i], patch); return arr[i]; }
 function localRemove(ev){ const arr = S.events.get(ev.calId); if (arr) S.events.set(ev.calId, arr.filter(x => x.id !== ev.id)); }
+// 다른 캘린더에 들어 있는 같은 일정(같은 iCalUID·같은 시작)
+function twins(ev){ if (!ev.ical) return []; const out = []; for (const [k, arr] of S.events) if (k !== ev.calId) for (const x of arr) if (x.ical === ev.ical && +x.start === +ev.start) out.push(x); return out; }
 function localAdd(ev){ const arr = S.events.get(ev.calId) || []; arr.push(ev); S.events.set(ev.calId, arr); }
 
+let mutQ = Promise.resolve();
 async function mutate(fn){
   S.pending++; S.mut++;
-  try { return await fn(); }
+  const run = mutQ.then(() => fn()); mutQ = run.catch(() => {});
+  try { return await run; }
   finally { S.pending--; S.mut++; scheduleRefetch(); }
 }
 let refetchT;
@@ -1282,7 +1356,7 @@ function applyCalPrefs(cals){
 // Google 캘린더에서 바꾼 색·이름·표시 여부·새 캘린더를 몇 분마다 다시 가져옴
 let lastCalSync = Date.now();
 async function refreshCals(){
-  if (!S.be || !S.cals.length || S.dragging) return;
+  if (!S.be || !S.cals.length || S.dragging || S.pressing) return;
   lastCalSync = Date.now();
   let cals; try { cals = await S.be.listCalendars(); } catch(e){ return; }
   if (!cals.length) return;
@@ -1302,8 +1376,9 @@ async function fetchEvents(){
   // 로그인이 만료된 계정의 캘린더는 건너뛰고 이전에 받은 일정을 유지
   const ids = S.cals.map(c => c.id).filter(id => !S.be.ready || S.be.ready(id));
   if (!ids.length){ renderBanner(); renderStatus(); return; }
+  if (S.pending || modals.some(m => m.box.querySelector(".acts"))){ scheduleRefetch(1500); return; }   // 저장 중이거나 묻는 창이 열려 있으면 받기 전에 미룸
   const gen = ++S.gen, mut = S.mut;
-  S.loading = true; renderStatus();
+  S.loading = true; S.fetchAt = Date.now(); renderStatus();
   const res = await Promise.allSettled(ids.map(id => S.be.listEvents(id, fa, fb)));
   if (gen !== S.gen) return;
   S.loading = false;
@@ -1318,12 +1393,12 @@ async function fetchEvents(){
       next.set(id, (items || []).map(x => norm(x, id)).filter(Boolean));
     } else { err = err || r.reason; next.set(id, S.events.get(id) || []); }
   });
-  S.events = next; S.fetched = {a:fa, b:fb};
+  S.events = next; S.fetched = {a:fa, b:fb}; dropSettledTmp();
   if (S.panel && S.panel.needsReload && !S.panel.dirty){ const fresh = findEv(S.panel.key); if (fresh){ S.panel.needsReload = false; openPanel("edit", fresh); } }
   if (err) handleErr(err); else { S.error = null; S.lastSync = Date.now(); }
-  if (S.dragging || modals.length) S.needRender = true; else renderAll();
+  if (S.dragging || S.pressing || modals.length) S.needRender = true; else renderAll();
 }
-function ensureRange(){ const [a,b] = range(); if (!S.fetched || a < S.fetched.a || b > S.fetched.b) fetchEvents(); }
+function ensureRange(){ const [a,b] = range(); if (!S.fetched || a < S.fetched.a || dayMin(b, 0) > S.fetched.b) fetchEvents(); }
 
 function errMsg(e){
   if (!e) return "";
@@ -1380,7 +1455,7 @@ async function disconnect(){
   closePanel(true);
   if (S.be && S.be.signOut) S.be.signOut();
   store("cal.mode", null);
-  Object.assign(S, {be:null, mode:null, cals:[], events:new Map(), fetched:null, authNeeded:false, error:null, lastSync:0, sel:null, undo:[]});
+  Object.assign(S, {be:null, mode:null, cals:[], events:new Map(), fetched:null, authNeeded:false, error:null, lastSync:0, sel:null, undo:[], doneTmp:[], backTmp:[]});
   renderAll();
 }
 
@@ -1401,7 +1476,7 @@ function range(){
   if (S.view === "month"){ const {start, weeks} = monthInfo(); return [start, addDays(start, weeks*7)]; }
   const d = viewDays(); return [d[0], addDays(d[d.length-1], 1)];
 }
-function afterNav(){ S.mini = new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1); renderAll(); ensureRange(); }
+function afterNav(){ S.hoverSlot = null; S.mini = new Date(S.cursor.getFullYear(), S.cursor.getMonth(), 1); renderAll(); ensureRange(); }
 function setView(v, n){
   S.view = v; if (n) S.nDays = n;
   store("cal.view", v); store("cal.nDays", S.nDays); afterNav();
@@ -1461,19 +1536,19 @@ async function setCalColor(id, gc){
   const c = calById(id); if (!c) return;
   const prev = c.color;
   c.color = gc.ui; renderAll(); if (S.panel) buildPanel();
-  if (S.mode === "google" && S.be.caps.calSync){
+  if (S.mode === "google" && S.be.caps.calSync && !c.virtual){
     try { await S.be.patchCalendar(id, {colorId:gc.id, backgroundColor:gc.legacy, foregroundColor:"#000000"}); toast(`'${c.name}' 색을 ${gc.name}(으)로 바꿨어요 · Google 캘린더에도 저장됨`); }
     catch(e){ c.color = prev; renderAll(); if (S.panel) buildPanel(); e.code === "scope" ? askScope(e.acct) : failToast(e); }
     return;
   }
-  SET.calColors[id] = gc.ui; saveSet();   // 데모·claude.ai 모드: 이 브라우저에만 저장
+  SET.calColors[id] = gc.ui; saveSet();   // 데모·claude.ai 모드, '생일' 캘린더: 이 브라우저에만 저장
 }
 // 예전에 로그인한 계정에 '캘린더 목록 쓰기' 권한을 더 받기
 function askScope(email){
   toast("캘린더 색·표시를 Google에 저장하려면 권한을 한 번 더 허용해야 해요", {label:"허용하기", run:() => reconnect(email)});
 }
 function calMenu(c, x, y){
-  const synced = S.mode === "google";
+  const synced = S.mode === "google" && !c.virtual;
   const sw = m => h("div", {class:"mrow"}, GCAL_COLORS.map(gc =>
     h("button", {style:`--c:${gc.ui}`, title:gc.name, "aria-pressed":String(c.color === gc.ui), "aria-label":gc.name, onclick:() => { m.close(); setCalColor(c.id, gc); }})));
   openMenu(x, y, [
@@ -1498,14 +1573,14 @@ function renderSide(){
       "aria-checked":String(on), title: c.name + (c.id === defId ? " · 새 일정의 기본 캘린더" : "") + "\nAlt+클릭: 이 캘린더만 보기 · 오른쪽 클릭: 색상·옵션",
       onclick: e => toggleCal(c.id, e.altKey),
       oncontextmenu: e => { e.preventDefault(); calMenu(c, e.clientX, e.clientY); },
-      onkeydown: e => { if (e.key === " " || e.key === "Enter"){ e.preventDefault(); toggleCal(c.id); } }},
+      onkeydown: e => { if (e.target !== e.currentTarget) return; if (e.key === " " || e.key === "Enter"){ e.preventDefault(); toggleCal(c.id); } }},
       h("span", {class:"cdot2" + (c.id === defId ? " def" : "")}), h("span", {class:"nm ell"}, c.name),
       h("button", {class:"ib sm more", title:"옵션", "aria-label":`${c.name} 옵션`, onclick: e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); calMenu(c, r.left, r.bottom + 4); }}, icon("dots", 14)),
       h("span", {class:"eye", "aria-hidden":"true"}, icon(on ? "eye" : "eyeoff", 15)));
   };
   // 쓸 수 있는 캘린더(내 캘린더)와 읽기 전용(구독)을 나눠서, 계정이 여럿이면 계정별로
   const section = list => {
-    const mine = list.filter(c => calWritable(c.id)), subs = list.filter(c => !calWritable(c.id));
+    const mine = list.filter(c => calWritable(c.id) || c.virtual), subs = list.filter(c => !calWritable(c.id) && !c.virtual);
     return [mine.length ? [h("div", {class:"sub"}, "내 캘린더"), mine.map(calRow)] : null, subs.length ? [h("div", {class:"sub"}, "구독"), subs.map(calRow)] : null];
   };
   const groups = accts.length > 1
@@ -1600,10 +1675,17 @@ function titleEl(){
 function viewLabel(){ return S.view === "day" ? "일" : S.view === "week" ? (SET.weekends ? "주" : "평일") : S.view === "month" ? "월" : `${S.nDays}일`; }
 function openViewMenu(btn){
   const r = btn.getBoundingClientRect();
-  openMenu(r.right - 160, r.bottom + 6, [
+  openMenu(r.right - 220, r.bottom + 6, [
     {label:"일", key:"D", checked:S.view === "day", run:() => setView("day")},
     {label:"주", key:"W", checked:S.view === "week", run:() => setView("week")},
-    {label:"월", key:"M", checked:S.view === "month", run:() => setView("month")}
+    {label:"월", key:"M", checked:S.view === "month", run:() => setView("month")},
+    {sep:true},
+    {label:"주말 표시", key:`⇧${MOD}E`, checked:SET.weekends, run:toggleWeekends},
+    {label:"거절한 일정 표시", key:`⇧${MOD}D`, checked:SET.showDeclined, run:toggleDeclined},
+    {label:"주 번호 표시", checked:SET.weekNums, run:() => { SET.weekNums = !SET.weekNums; saveSet(); renderTop(); }},
+    {sep:true},
+    {label:"시간 칸 크게", key:`⇧${MOD}.`, run:() => zoomHours(1)},
+    {label:"시간 칸 작게", key:`⇧${MOD},`, run:() => zoomHours(-1)}
   ]);
 }
 function toggleWeekends(){ SET.weekends = !SET.weekends; saveSet(); afterNav(); toast(SET.weekends ? "주말을 보여줘요" : "주말을 숨겼어요"); }
@@ -1616,7 +1698,7 @@ function renderTop(){
     titleEl(), wk ? h("span", {class:"wk"}, wk) : null,
     h("span", {class:"sp"}),
     h("span", {class:"sync", id:"sync"}),
-    h("button", {class:"btn search", onclick:() => openPalette(), title:"검색 및 명령"}, h("span", {class:"lbl"}, icon("search", 14), " 검색"), h("span", {class:"kbd"}, `${MOD} K`)),
+    h("button", {class:"btn search", onclick:() => openPalette(), title:"검색 및 명령", "aria-label":"검색 및 명령"}, icon("search", 14), h("span", {class:"lbl"}, "검색"), h("span", {class:"kbd"}, `${MOD} K`)),
     h("button", {class:"ib", title:"새 일정 (C)", "aria-label":"새 일정", onclick:() => quickCreate()}, icon("plus")),
     vb,
     h("button", {class:"btn", onclick:goToday, title:"오늘 (T)"}, "오늘"),
@@ -1791,9 +1873,9 @@ function gridView(){
   const segs = [];
   for (const e of list.filter(isAllRow)){
     let c0 = -1, c1 = -1;
-    days.forEach((d,i) => { if (e.start < addDays(d,1) && e.end > d){ if (c0 < 0) c0 = i; c1 = i; } });
+    days.forEach((d,i) => { const a = e.allDay ? d : dayMin(d, 0), b = e.allDay ? addDays(d,1) : dayMin(d, 1440); if (e.start < b && e.end > a){ if (c0 < 0) c0 = i; c1 = i; } });
     if (c0 < 0) continue;
-    segs.push({e, c0, c1, cl: sod(e.start) < days[c0], cr: lastDayOf(e) > days[c1]});
+    segs.push({e, c0, c1, cl: (e.allDay ? sod(e.start) : logicalDay(e.start)) < days[c0], cr: (e.allDay ? lastDayOf(e) : logicalDay(addMin(e.end, -1))) > days[c1]});
   }
   segs.sort((a,b) => (b.c1 - b.c0) - (a.c1 - a.c0) || a.e.start - b.e.start);
   const lanes = packLanes(segs);
@@ -1880,7 +1962,7 @@ function monthView(stageH){
     });
     const segs = [];
     for (const e of list){
-      if (!(e.start < we && e.end > ws)) continue;
+      if (!(e.start < (e.allDay ? we : dayMin(we, 0)) && e.end > (e.allDay ? ws : dayMin(ws, 0)))) continue;
       const sd = e.allDay ? sod(e.start) : logicalDay(e.start), ld = e.allDay ? lastDayOf(e) : logicalDay(addMin(e.end, -1));
       if (!(sd < we && ld >= ws)) continue;
       const c0 = Math.max(0, dayDiff(sd, ws)), c1 = Math.min(6, dayDiff(ld, ws));
@@ -1909,7 +1991,7 @@ function monthEl(s){
   return h("div", {class:evCls(e, "bar solid") + (s.cl ? " cl" : "") + (s.cr ? " cr" : ""), style:st, "data-key":keyOf(e),
     title: e.allDay ? tt(e) : `${tt(e)} · ${fmtT(e.start)} – ${fmtT(e.end)}`}, h("span", {class:"tt"}, tt(e)));
 }
-function dayPopover(d, anchor){
+function dayPopover(d, anchor, pt){
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor, d1 = addDays(d,1);
   const evs = allEvents().filter(e => !e.draft && (e.allDay ? e.start < d1 && e.end > d : e.start < dayMin(d, 1440) && e.end > dayMin(d, 0))).sort(cmpEv);
   const short = e => is24() ? hm(e.start) : `${e.start.getHours() % 12 || 12}:${pad(e.start.getMinutes())}`;
@@ -1928,6 +2010,7 @@ function dayPopover(d, anchor){
       openCreate({start:st, end:addMin(st, SET.dur), allDay:false});
     }}, h("span", null, `${d.getMonth()+1}월 ${d.getDate()}일에 추가`), icon("plus", 20))],
     {cls:"pop daypop", ovCls:"clear"});
+  if (pt){ const born = Date.now(); m.ov.addEventListener("mousedown", ev => { if (ev.target === m.ov && Date.now() - born < 450 && Math.hypot(ev.clientX - pt.x, ev.clientY - pt.y) < 12) openCreate({start:d, end:addDays(d, 1), allDay:true}); }); }
   const box = m.box, w = box.offsetWidth, hh = box.offsetHeight;
   box.style.left = clamp(r.left + (r.width || 0) / 2 - w / 2, 8, innerWidth - w - 8) + "px";
   box.style.top = clamp(r.top - 20, 8, innerHeight - hh - 8) + "px";
@@ -1936,6 +2019,11 @@ function dayPopover(d, anchor){
 /* ================= pointer interactions ================= */
 function drag(e, {move, up, threshold = 4}){
   const x0 = e.clientX, y0 = e.clientY; let active = false;
+  S.pressing = true;
+  const kk = ev => {
+    if (ev.key === "Escape"){ ev.preventDefault(); ev.stopImmediatePropagation(); uu({type:"pointercancel", clientX:x0, clientY:y0}); }
+    else if (active && !["Alt","Control","Meta","Shift"].includes(ev.key)){ ev.preventDefault(); ev.stopImmediatePropagation(); }
+  };
   const mm = ev => {
     if (!active){
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < threshold) return;
@@ -1945,11 +2033,13 @@ function drag(e, {move, up, threshold = 4}){
   };
   const uu = ev => {
     document.removeEventListener("pointermove", mm); document.removeEventListener("pointerup", uu); document.removeEventListener("pointercancel", uu);
-    const was = S.dragging; S.dragging = false; document.body.classList.remove("dragging");
+    document.removeEventListener("keydown", kk, true);
+    S.dragging = false; S.pressing = false; document.body.classList.remove("dragging");
     up(ev, active, ev.type === "pointercancel");
-    if (was && S.needRender){ S.needRender = false; renderAll(); }
+    if (S.needRender && !modals.length){ S.needRender = false; renderAll(); }
   };
   document.addEventListener("pointermove", mm); document.addEventListener("pointerup", uu); document.addEventListener("pointercancel", uu);
+  document.addEventListener("keydown", kk, true);
 }
 function autoscroll(ev){
   const gb = $(".gbody"); if (!gb) return;
@@ -1987,7 +2077,7 @@ function onStageDown(e){
   if (e.button !== 0 || !S.be || !S.cals.length) return;
   if (e.target.closest(".mmore,.connect,.empty,button,a,input,.gdone .lbl,.dmore")) return;
   const dEl = e.target.closest("[data-dkey]");
-  if (dEl && !S.avail){ const dev = findDone(dEl.dataset.dkey); if (dev) dragDone(e, dev, dEl); return; }
+  if (dEl && !S.avail){ const dev = findDone(dEl.dataset.dkey); if (dev && !dev.pending) dragDone(e, dev, dEl); else e.preventDefault(); return; }
   if (S.avail){
     const hold = e.target.closest(".hold");
     if (hold){ S.avail.slots.splice(+hold.dataset.slot, 1); renderStage(); renderAvailPanel(); return; }
@@ -2000,7 +2090,7 @@ function onStageDown(e){
   const inGrid = e.target.closest(".gcol, .gall .area");
   const dbl = inGrid ? isDoubleTap(e) : false;
   if (S.panel && !touch && !dbl){ e.preventDefault(); closePanel(); return; }
-  if (S.sel){ S.sel = null; renderStage(); }
+  if (S.sel){ S.sel = null; document.querySelectorAll("#stage .sel").forEach(x => x.classList.remove("sel")); }
   const gcol = e.target.closest(".gcol");
   if (gcol) return startCreateGrid(e, gcol, touch, dbl);
   const area = e.target.closest(".gall .area");
@@ -2052,12 +2142,13 @@ function startCreateMonth(e, touch){
     move(ev){ const d = monthDateAt(ev); if (d){ d1 = d; const [a,b] = d0 <= d1 ? [d0,d1] : [d1,d0]; hiRange(ymd(a), ymd(b)); } },
     up(_, moved, cancel){
       hiRange(null); if (cancel) return;
-      if (!moved){ dayPopover(d0, cell); return; }
+      if (!moved){ dayPopover(d0, cell, {x:e.clientX, y:e.clientY}); return; }
       const [a,b] = d0 <= d1 ? [d0,d1] : [d1,d0]; openCreate({start:a, end:addDays(b,1), allDay:true});
     }});
 }
 function startEvDrag(e, ev, el, resize){
   e.preventDefault();
+  if (ev.pending) return;   // 저장 중 (곧 Google 값으로 바뀜)
   if (!canEdit(ev) || e.pointerType === "touch" && !ev.draft && S.sel !== keyOf(ev)){
     drag(e, {threshold:6, move(){}, up(_, moved, cancel){ if (!moved && !cancel) select(ev); }});
     return;
@@ -2202,9 +2293,10 @@ function dragAllday(e, ev, el){
 }
 function dragMonth(e, ev, el){
   const d0 = monthDateAt(e); if (!d0) return;
-  let d1 = d0; const span = dayDiff(lastDayOf(ev), sod(ev.start));
+  const base = ev.allDay ? sod(ev.start) : logicalDay(ev.start);
+  let d1 = d0; const span = dayDiff(ev.allDay ? lastDayOf(ev) : logicalDay(addMin(ev.end, -1)), base);
   drag(e, {
-    move(p){ const d = monthDateAt(p); if (d) d1 = d; const a = addDays(sod(ev.start), dayDiff(d1, d0)); hiRange(ymd(a), ymd(addDays(a, span))); el.classList.add("drag"); },
+    move(p){ const d = monthDateAt(p); if (d) d1 = d; const a = addDays(base, dayDiff(d1, d0)); hiRange(ymd(a), ymd(addDays(a, span))); el.classList.add("drag"); },
     up(_, moved, cancel){
       hiRange(null); el.classList.remove("drag");
       if (cancel) return;
@@ -2223,7 +2315,7 @@ function commitTimes(ev, ch, p){
     renderStage(); return;
   }
   const mod = p && (p.metaKey || p.ctrlKey), alt = p && p.altKey, shift = p && p.shiftKey;
-  if (alt){ const cal = writableTarget(ev); if (cal) doCreate(cal, copyFields(ev, ch.start, ch.end), {select:true}); else renderStage(); return; }
+  if (alt){ const cal = writableTarget(ev); if (cal) doCreate(cal, Object.assign(copyFields(ev, ch.start, ch.end), "allDay" in ch ? {allDay: ch.allDay} : {}), {select:true}); else renderStage(); return; }
   applyChange(ev, ch, {scope: mod ? "one" : null, notify: mod && shift ? false : null});
 }
 
@@ -2298,11 +2390,14 @@ async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, 
   const p = localPatch(ev, ch);
   const after = Object.assign({}, ev, p, moving ? {calId: ch.calId} : {});
   const snapshot = scope !== "one" ? new Map([...S.events].map(([k,v]) => [k, v.slice()])) : null;
+  const tw = scope === "one" && !moving ? twins(ev) : [];
   if (scope === "one"){ if (moving){ localRemove(ev); localAdd(after); } else localReplace(ev, p); }
   else localSeries(ev, ch, p, scope);
+  for (const x of tw) localReplace(x, p);
   if (S.sel === keyOf(ev)) S.sel = keyOf(after);
   // 열려 있는 상세 패널이 이 일정이고 편집 중이 아니면 새 값으로 다시 그림 (끌어서 옮긴 경우 등)
-  if (!silent && S.panel && S.panel.mode === "edit" && S.panel.key === keyOf(ev) && !S.panel.dirty){ openPanel("edit", after); }
+  if (!silent && S.panel && S.panel.mode === "edit" && S.panel.key === keyOf(ev) && !S.panel.dirty){ if (scope === "one") openPanel("edit", after); else closePanel(true); }
+  if (scope !== "one" && S.sel === keyOf(after)) S.sel = null;
   renderAll();
   try { await mutate(() => S.be.update(ev, ch, {scope, notify})); }
   catch(err){
@@ -2321,18 +2416,19 @@ async function doCreate(calId, f, {isUndo = false, select = false} = {}){
   const tmp = {id:"__tmp" + rid(), calId, title:f.title, allDay:f.allDay, start:f.start, end:f.end, location:f.location || "", description:f.description || "",
     colorId:f.colorId || "", link:"", attendees:(f.attendees || []).map(em => ({email:em, name:"", status:"needsAction"})), selfStatus:"", organizerSelf:true,
     guestsCanModify:false, recurring:!!f.recurrence, recurringEventId:"", meet:"", transparent:f.transparency === "transparent",
-    visibility:f.visibility || "default", reminders:f.reminders || null, raw:{}};
+    visibility:f.visibility || "default", reminders:f.reminders || null, raw:{}, pending:true};
   localAdd(tmp); renderAll();
   let raw;
   try { raw = await mutate(() => S.be.create(calId, f)); }
   catch(err){ localRemove(tmp); renderAll(); failToast(err); return null; }
   localRemove(tmp);
   const real = raw && raw.id ? norm(raw, calId) : null;
+  if (real && f.recurrence) real.pending = true;   // 반복 일정은 회차를 다시 읽어 올 때까지 잠깐 편집 막음
   if (real) localAdd(real);
   renderAll();
   if (isUndo){ toast("되돌렸어요"); return real; }
   offerUndo(f.recurrence ? "반복 일정을 만들었어요" : "일정을 만들었어요", real && !f.recurrence ? () => removeQuiet(real) : null);
-  if (select && real) openEdit(real);
+  if (select && real && !real.pending) openEdit(real);
   return real;
 }
 async function removeQuiet(ev){
@@ -2358,13 +2454,21 @@ async function deleteEvent(ev, {scope = null, notify = null} = {}){
   }
   if (S.panel && S.panel.key === keyOf(ev)) closePanel(true);
   const snapshot = new Map([...S.events].map(([k,v]) => [k, v.slice()]));
-  if (scope === "one") localRemove(ev);
+  if (scope === "one"){ for (const x of twins(ev)) localRemove(x); localRemove(ev); }
   else for (const [k,v] of S.events) S.events.set(k, v.filter(x => !(x.recurringEventId === ev.recurringEventId && (scope === "all" || x.start >= ev.start))));
   S.sel = null; renderAll();
   try { await mutate(() => S.be.remove(ev, {scope, notify})); }
   catch(err){ S.events = snapshot; renderAll(); failToast(err); return; }
-  const canUndo = scope === "one" && !ev.recurring && !hasGuests(ev);
-  offerUndo(scope === "all" ? "반복 일정을 모두 삭제했어요" : scope === "following" ? "이 일정 및 이후 일정을 삭제했어요" : "삭제했어요", canUndo ? () => doCreate(ev.calId, copyFields(ev), {isUndo:true}) : null);
+  const canUndo = scope === "one" && !hasGuests(ev) && (!ev.recurring || S.be.revive);
+  const undo = async () => {
+    if (S.be.revive){
+      localAdd(ev); renderAll();
+      try { await mutate(() => S.be.revive(ev)); toast("되돌렸어요"); return; }
+      catch(err){ localRemove(ev); renderAll(); if (ev.recurring){ failToast(err); return; } }
+    }
+    doCreate(ev.calId, copyFields(ev), {isUndo:true});
+  };
+  offerUndo(scope === "all" ? "반복 일정을 모두 삭제했어요" : scope === "following" ? "이 일정 및 이후 일정을 삭제했어요" : "삭제했어요", canUndo ? undo : null);
 }
 async function rsvp(ev, status){
   const prev = ev.selfStatus;
@@ -2382,24 +2486,32 @@ function doUndo(){ const fn = S.undo.pop(); if (fn) fn(); else toast("되돌릴 
 
 /* ----- 한 일 ----- */
 async function markDone(ev){
-  if (!ev || ev.draft || !S.be.caps.done || isDoneCal(ev.calId)) return;
+  if (!ev || ev.draft || ev.pending || !S.be.caps.done || isDoneCal(ev.calId)) return;
   if (ev.recurring && hasGuests(ev) && ev.organizerSelf){
     const ok = await choose("반복 일정의 이 회차를 한 일로 보낼까요?", "이 회차가 캘린더에서 빠지면서 참석자 캘린더에서도 빠져요. 다른 회차는 그대로예요.", [["보내기", true, "pri"]]);
     if (!ok){ renderStage(); return; }
   }
   if (S.panel && S.panel.key === keyOf(ev)) closePanel(true);
   const move = canEdit(ev) && !ev.recurring && ev.organizerSelf;
+  const tmp = Object.assign({}, ev, {id:"__done" + rid(), srcId:ev.id, calId:"__done", origCal:ev.calId, doneAt:new Date().toISOString(), pending:true});
+  S.doneTmp.push(tmp);
   localRemove(ev); S.sel = null; renderAll();
   let r;
   try { r = await mutate(() => S.be.markDone(ev, {move})); }
-  catch(err){ localAdd(ev); renderAll(); failToast(err); return; }
+  catch(err){ S.doneTmp = S.doneTmp.filter(t => t !== tmp); localAdd(ev); renderAll(); failToast(err); return; }
   if (!calById(r.calId)) await refreshCals();
+  tmp.settled = true;
   offerUndo(`'${tt(ev)}' 한 일로 보냈어요`, () => restoreDone({calId:r.calId, id:r.id, origCal:ev.calId, allDay:ev.allDay, start:ev.start, end:ev.end, title:ev.title}));
 }
 async function restoreDone(dev, ch){
-  localRemove(dev); renderAll();
-  try { await mutate(() => S.be.restoreDone(dev, ch)); toast(`'${tt(dev)}' 캘린더로 되돌렸어요`); }
-  catch(err){ if (findDone(keyOf(dev)) === undefined && dev.raw) localAdd(dev); renderAll(); failToast(err); }
+  const full = findDone(keyOf(dev)) || dev;
+  if (full.pending) return;
+  const home = (full.origCal && calById(full.origCal) && !isDoneCal(full.origCal)) ? full.origCal : defaultCalId();
+  const back = home ? Object.assign({}, full, {id:"__back" + rid(), srcId:full.id, calId:home, origCal:"", doneAt:"", pending:true}, ch || {}) : null;
+  if (back){ if (ch && ch.allDay === false && !("end" in ch)) back.end = addMin(back.start, SET.dur); S.backTmp.push(back); }
+  localRemove(full); renderAll();
+  try { await mutate(() => S.be.restoreDone(full, ch)); if (back) back.settled = true; toast(`'${tt(full)}' 캘린더로 되돌렸어요`); }
+  catch(err){ if (back) S.backTmp = S.backTmp.filter(t => t !== back); if (findDone(keyOf(full)) === undefined && full.raw) localAdd(full); renderAll(); failToast(err); }
   if (S.donePanel) loadDonePanel();
 }
 async function purgeDone(dev){
@@ -2582,8 +2694,8 @@ function openEdit(ev){
   renderStage();
 }
 function reveal(e){
-  const d = sod(e.start), [a,b] = range();
-  if (!(e.start < b && e.end > a)){ S.cursor = d; S.flashDay = ymd(d); afterNav(); }
+  const d = e.allDay ? sod(e.start) : logicalDay(e.start), [a,b] = range();
+  if (!(e.start < (e.allDay ? b : dayMin(b, 0)) && e.end > (e.allDay ? a : dayMin(a, 0)))){ S.cursor = d; S.flashDay = ymd(d); afterNav(); }
   openEdit(e);
   requestAnimationFrame(() => document.querySelector(`[data-key="${CSS.escape(keyOf(e))}"]`)?.scrollIntoView({block:"center", behavior:"smooth"}));
 }
@@ -2605,7 +2717,10 @@ function openPanel(mode, ev){
 function closePanel(discard){
   const P = S.panel; if (!P) return true;
   if (!discard && !P.ro){
-    if (P.mode === "create"){ if (P.f.title.trim() || P.f.guests.length){ panelSave(); return true; } }
+    if (P.mode === "create"){
+      if (P.f.guests.length){ askInvite(P); return false; }
+      if (P.f.title.trim()){ panelSave(); return S.panel !== P; }
+    }
     else if (P.kind === "auto"){
       if (P.saveT){ clearTimeout(P.saveT); P.saveT = null; }
       if (Object.keys(diffPanel(P)).length && P.f.end > P.f.start) autoSave(P);
@@ -2617,6 +2732,15 @@ function closePanel(discard){
   renderIdlePanel();
   renderStage();
   return true;
+}
+// 참석자를 넣은 새 일정을 그냥 닫으려 할 때: 만들면 초대 메일이 나가므로 확인
+async function askInvite(P){
+  if (P.asking) return; P.asking = true;
+  const r = await choose("참석자가 있는 새 일정이에요", "만들면 Google이 참석자에게 초대 메일을 보내요.", [["만들고 초대 보내기", "save", "pri"], ["버리기", "discard", "dan"]], "계속 편집");
+  P.asking = false;
+  if (!r || S.panel !== P) return;
+  if (r === "discard"){ closePanel(true); return; }
+  panelSave();
 }
 async function askLeave(P){
   if (P.asking) return; P.asking = true;
@@ -2637,7 +2761,8 @@ async function autoSave(P){
   setPStatus(P, "저장 중…");
   const after = await doUpdate(P.ev, ch, {scope:"one", notify:false, silent:true});
   if (!after){ setPStatus(P, "저장하지 못했어요"); return; }
-  P.ev = after; P.key = keyOf(after); P.descOrig = P.f.description; P.dirty = false;
+  P.ev = after; P.key = keyOf(after); if ("description" in ch) P.descOrig = ch.description;
+  P.dirty = Object.keys(diffPanel(P)).length > 0;   // 저장하는 사이에 더 고친 게 있으면 다음 자동 저장에서 마저 저장
   if (S.panel === P){ S.sel = P.key; renderStage(); }
   if (ch.meet){ P.f.meet = false; P.needsReload = true; }
   setPStatus(P, "저장됨");
@@ -2653,7 +2778,8 @@ function rruleLabel(rule){
   const p = Object.fromEntries(rule.replace(/^RRULE:/, "").split(";").map(x => x.split("=")));
   const n = +(p.INTERVAL || 1), unit = {DAILY:"일", WEEKLY:"주", MONTHLY:"개월", YEARLY:"년"}[p.FREQ] || "";
   let s = n > 1 ? `${n}${unit}마다` : {DAILY:"매일", WEEKLY:"매주", MONTHLY:"매월", YEARLY:"매년"}[p.FREQ] || "반복";
-  if (p.BYDAY) s += " " + p.BYDAY.split(",").map(d => DOW[RRDAY.indexOf(d)]).join("·");
+  if (p.BYDAY) s += " " + p.BYDAY.split(",").map(d => { const m = /^([+-]?\d+)?([A-Z]{2})$/.exec(d) || []; const n = +(m[1] || 0);
+    return (n === -1 ? "마지막 " : n > 0 ? ["", "첫째 ", "둘째 ", "셋째 ", "넷째 ", "다섯째 "][n] || `${n}번째 ` : "") + (DOW[RRDAY.indexOf(m[2])] || d); }).join("·");
   if (p.COUNT) s += `, ${p.COUNT}회`;
   if (p.UNTIL) s += `, ${p.UNTIL.slice(0,4)}.${+p.UNTIL.slice(4,6)}.${+p.UNTIL.slice(6,8)}까지`;
   return s;
@@ -2941,7 +3067,9 @@ async function panelSave(opts = {}){
   const ev = P.ev, ch = diffPanel(P);
   if (P.saveT){ clearTimeout(P.saveT); P.saveT = null; }
   closePanel(true);
-  if (Object.keys(ch).length) await applyChange(ev, ch, {notify: opts.notify ?? (P.kind === "auto" ? false : null)});
+  if (!Object.keys(ch).length) return;
+  const r = await applyChange(ev, ch, {notify: opts.notify ?? (P.kind === "auto" ? false : null)});
+  if (r === false && !S.panel && !S.donePanel && findEv(P.key)){ S.panel = P; S.sel = P.key; buildPanel(); renderStage(); }
 }
 
 /* ================= dialogs ================= */
@@ -2951,7 +3079,7 @@ function modal(content, {cls = "dlg", ovCls = "", onClose} = {}){
   const ov = h("div", {class:"ov " + ovCls}, box);
   ov.addEventListener("mousedown", e => { if (e.target === ov) m.close(); });
   const m = {ov, box, close(v){ const i = modals.indexOf(m); if (i < 0) return; modals.splice(i, 1); ov.remove(); if (onClose) onClose(v);
-    if (S.needRender && !modals.length && !S.dragging){ S.needRender = false; renderAll(); } }};
+    if (S.needRender && !modals.length && !S.dragging && !S.pressing){ S.needRender = false; renderAll(); } }};
   modals.push(m); document.body.append(ov);
   return m;
 }
@@ -2984,7 +3112,7 @@ function toast(msg, action){
 
 /* ----- command palette ----- */
 function parseDateQuery(q){
-  const t = sod(new Date()); q = q.replace(/\s+/g, "");
+  const t = logicalToday(); q = q.replace(/\s+/g, "");
   if (!q) return null;
   const words = {"오늘":0, "내일":1, "모레":2, "어제":-1, "그제":-2, "그저께":-2};
   if (q in words) return addDays(t, words[q]);
@@ -3457,7 +3585,7 @@ $("#stage").addEventListener("pointermove", e => {
 });
 $("#stage").addEventListener("pointerleave", () => { S.hoverSlot = null; S.hoverKey = null; });
 let resizeT;
-addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (!S.dragging){ renderStage(); if (!S.panel && !S.avail) renderIdlePanel(); } }, 120); });
+addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (!S.dragging && !S.pressing){ renderStage(); if (!S.panel && !S.avail) renderIdlePanel(); } }, 120); });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && S.be && S.cals.length && (!S.authNeeded || S.mode === "google") && Date.now() - S.lastSync > 3000){ fetchEvents(); if (Date.now() - lastCalSync > 30e3) refreshCals(); }
 });
@@ -3469,7 +3597,8 @@ setInterval(async () => {
     const was = S.authNeeded; syncAuth();
     if (was !== S.authNeeded){ renderBanner(); renderStatus(); renderSide(); }
     if (!S.be.hasToken() || !S.cals.length || S.pending) return;
-    if (Date.now() - S.lastSync > 60e3 || !S.fetched){ fetchEvents(); return; }
+    if (S.loading && Date.now() - (S.fetchAt || 0) < 20e3) return;   // 아직 불러오는 중
+    if (Date.now() - Math.max(S.lastSync, S.fetchAt || 0) > 60e3 || !S.fetched){ fetchEvents(); return; }
     quickBusy = true;
     const since = lastQuick - 2000; lastQuick = Date.now();
     try {
