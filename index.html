@@ -156,6 +156,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 
 /* stage */
 #stage{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.edgehint{position:fixed;z-index:50;width:34px;height:64px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:28px;color:var(--accent);background:var(--accent-weak);pointer-events:none;animation:edgepulse .9s ease-in-out infinite}
+@keyframes edgepulse{50%{opacity:.45}}
 .empty{margin:auto;color:var(--muted);padding:40px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
 
 /* time grid */
@@ -2021,11 +2023,48 @@ function dayPopover(d, anchor, pt){
 }
 
 /* ================= pointer interactions ================= */
-function drag(e, {move, up, threshold = 4}){
-  const x0 = e.clientX, y0 = e.clientY; let active = false;
+// 들고 있는 일정을 화면 왼쪽·오른쪽 끝에 대고 있으면 몇 번째 방향으로 넘길지 (-1 / 1 / 0)
+function hideCopies(key, keep, how){
+  document.querySelectorAll(`#stage [data-key="${CSS.escape(key)}"]`).forEach(x => { if (x !== keep){ if (how === "hide") x.style.visibility = "hidden"; else x.style.opacity = ".3"; } });
+}
+function edgeDir(p){
+  const box = S.view === "month" ? $(".mgrid") : null, cols = box ? null : document.querySelectorAll(".gcol");
+  let l, r;
+  if (box){ const b = box.getBoundingClientRect(); l = b.left; r = b.right; }
+  else if (cols && cols.length){ l = cols[0].getBoundingClientRect().left; r = cols[cols.length - 1].getBoundingClientRect().right; }
+  else return 0;
+  return p.clientX < l + 14 ? -1 : p.clientX > r - 14 ? 1 : 0;
+}
+let edgeHintEl = null;
+function edgeHint(dir){
+  if (!dir){ if (edgeHintEl){ edgeHintEl.remove(); edgeHintEl = null; } return; }
+  const st = $("#stage").getBoundingClientRect();
+  if (!edgeHintEl){ edgeHintEl = h("div", {class:"edgehint"}); document.body.append(edgeHintEl); }
+  edgeHintEl.textContent = dir < 0 ? "‹" : "›";
+  edgeHintEl.title = dir < 0 ? "이전으로" : "다음으로";
+  edgeHintEl.style.cssText = `top:${st.top + st.height / 2 - 32}px;left:${dir < 0 ? st.left + 6 : st.right - 40}px`;
+}
+// nav: 넘긴 뒤 다시 그린 화면에서 할 일 (들고 있는 일정의 복사본 숨기기 등). 있으면 가장자리·←/→로 넘길 수 있음
+function drag(e, {move, up, threshold = 4, nav}){
+  const x0 = e.clientX, y0 = e.clientY; let active = false, last = e, edgeT = null, edge = 0;
   S.pressing = true;
+  const go = dir => {
+    shift(dir);                       // 일 보기는 하루, 주 보기는 한 주, 월 보기는 한 달
+    if (nav) nav();
+    move(last);
+  };
+  const stopEdge = () => { clearTimeout(edgeT); edgeT = null; edge = 0; edgeHint(0); };
+  const watchEdge = p => {
+    const d = edgeDir(p);
+    if (d === edge) return;
+    stopEdge(); if (!d) return;
+    edge = d; edgeHint(d);
+    const tick = () => { go(edge); edgeT = setTimeout(tick, 900); };
+    edgeT = setTimeout(tick, 550);
+  };
   const kk = ev => {
     if (ev.key === "Escape"){ ev.preventDefault(); ev.stopImmediatePropagation(); uu({type:"pointercancel", clientX:x0, clientY:y0}); }
+    else if (active && nav && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")){ ev.preventDefault(); ev.stopImmediatePropagation(); go(ev.key === "ArrowLeft" ? -1 : 1); }
     else if (active && !["Alt","Control","Meta","Shift"].includes(ev.key)){ ev.preventDefault(); ev.stopImmediatePropagation(); }
   };
   const mm = ev => {
@@ -2033,9 +2072,12 @@ function drag(e, {move, up, threshold = 4}){
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < threshold) return;
       active = true; S.dragging = true; document.body.classList.add("dragging");
     }
+    last = {clientX:ev.clientX, clientY:ev.clientY, altKey:ev.altKey, ctrlKey:ev.ctrlKey, metaKey:ev.metaKey, shiftKey:ev.shiftKey};
     move(ev); autoscroll(ev);
+    if (nav) watchEdge(ev);
   };
   const uu = ev => {
+    stopEdge();
     document.removeEventListener("pointermove", mm); document.removeEventListener("pointerup", uu); document.removeEventListener("pointercancel", uu);
     document.removeEventListener("keydown", kk, true);
     S.dragging = false; S.pressing = false; document.body.classList.remove("dragging");
@@ -2167,6 +2209,7 @@ function dragTimed(e, ev, el, resize){
   const c0 = dayMin(day0, 0), dur = (ev.end - ev.start) / 6e4, sMin = (ev.start - c0) / 6e4;
   let ns = ev.start, ne = ev.end, toAll = false, allDayTarget = null, barGhost = null, toDone = false;
   drag(e, {
+    nav: resize ? null : () => { barGhost = null; hideCopies(keyOf(ev), el, "hide"); },
     move(p){
       if (resize){
         const m = snap((p.clientY - col0.getBoundingClientRect().top) / HOUR * 60);
@@ -2179,17 +2222,17 @@ function dragTimed(e, ev, el, resize){
         toDone = false;
         if (area){
           toAll = true; el.style.opacity = ".3";
-          const r = area.getBoundingClientRect(), i = clamp(Math.floor((p.clientX - r.left) / (r.width / days.length)), 0, days.length - 1);
-          allDayTarget = days[i];
-          if (!barGhost){ barGhost = h("div", {class:"bar solid draft ghost"}); area.append(barGhost); }
-          barGhost.style.cssText = `--c:${evColor(ev)};top:3px;height:22px;left:calc(${i / days.length * 100}% + 3px);width:calc(${100 / days.length}% - 6px)`;
+          const vd = viewDays(), r = area.getBoundingClientRect(), i = clamp(Math.floor((p.clientX - r.left) / (r.width / vd.length)), 0, vd.length - 1);
+          allDayTarget = vd[i];
+          if (!barGhost || barGhost.parentElement !== area){ if (barGhost) barGhost.remove(); barGhost = h("div", {class:"bar solid draft ghost"}); area.append(barGhost); }
+          barGhost.style.cssText = `--c:${evColor(ev)};top:3px;height:22px;left:calc(${i / vd.length * 100}% + 3px);width:calc(${100 / vd.length}% - 6px)`;
           barGhost.textContent = `${tt(ev)} · 종일`;
           return;
         }
         toAll = false; el.style.opacity = ""; if (barGhost){ barGhost.remove(); barGhost = null; }
         const {i, mins, col} = gridPos(p);
         const sm = snap(sMin + (mins - pm0));
-        ns = dayMin(days[i], sm); ne = addMin(ns, dur);
+        ns = dayMin(viewDays()[i], sm); ne = addMin(ns, dur);
         if (el.parentElement !== col) col.append(el);
         el.classList.add("drag");
         el.style.left = "1px"; el.style.width = "calc(100% - 3px)";
@@ -2221,11 +2264,13 @@ function doneHover(over){
 // '한 일' 칩을 시간 칸·종일 줄로 끌어 내리면 캘린더로 되돌림
 function dragDone(e, dev, el){
   e.preventDefault();
-  const days = viewDays(), dur = dev.allDay ? SET.dur : Math.max(15, Math.min((dev.end - dev.start) / 6e4, 1440));
+  const dur = dev.allDay ? SET.dur : Math.max(15, Math.min((dev.end - dev.start) / 6e4, 1440));
   let target = null, ghost = null, ts = null, adDay = null;
   const clear = () => { if (ghost){ ghost.remove(); ghost = null; } };
   drag(e, {
+    nav: () => { ghost = null; document.querySelectorAll(`[data-dkey="${CSS.escape(keyOf(dev))}"]`).forEach(x => x.style.opacity = ".4"); },
     move(p){
+      const days = viewDays();
       const over = document.elementFromPoint(p.clientX, p.clientY);
       const col = over && over.closest(".gcol"), area = over && over.closest(".gall .area");
       el.style.opacity = ".4";
@@ -2260,18 +2305,21 @@ function dragDone(e, dev, el){
 }
 function dragAllday(e, ev, el){
   const area = el.closest(".area"), days = viewDays(), n = days.length;
-  const idx = p => { const r = area.getBoundingClientRect(); return clamp(Math.floor((p.clientX - r.left) / (r.width / n)), 0, n-1); };
-  const i0 = idx(e); let di = 0, target = "allday", ghost = null, ts = null;
+  const idx = (p, ar = area, k = n) => { const r = ar.getBoundingClientRect(); return clamp(Math.floor((p.clientX - r.left) / (r.width / k)), 0, k-1); };
+  const i0 = idx(e), day0 = days[i0]; let di = 0, target = "allday", ghost = null, ts = null, bar = null;
+  const sDay = ev.allDay ? sod(ev.start) : logicalDay(ev.start), eDay = ev.allDay ? lastDayOf(ev) : logicalDay(addMin(ev.end, -1));
+  const dropBar = () => { if (bar){ bar.remove(); bar = null; } };
   // 시간 칸에 놓았을 때의 길이: 종일 일정은 기본 일정 길이, 24시간 넘는 시간 일정은 그대로(최대 하루)
   const dur = ev.allDay ? SET.dur : Math.min((ev.end - ev.start) / 6e4, 1440);
   drag(e, {
+    nav: () => { ghost = null; bar = null; hideCopies(keyOf(ev), el, "fade"); },
     move(p){
       const over = document.elementFromPoint(p.clientX, p.clientY);
-      if (doneHover(over)){ target = "done"; el.style.transform = ""; el.style.opacity = ".3"; if (ghost){ ghost.remove(); ghost = null; } return; }
+      if (doneHover(over)){ target = "done"; el.style.transform = ""; el.style.opacity = ".3"; dropBar(); if (ghost){ ghost.remove(); ghost = null; } return; }
       const col = over && over.closest(".gcol");
       if (col){
-        target = "grid"; el.style.transform = ""; el.style.opacity = ".3";
-        const d = days[+col.dataset.i], r = col.getBoundingClientRect();
+        target = "grid"; el.style.transform = ""; el.style.opacity = ".3"; dropBar();
+        const d = viewDays()[+col.dataset.i], r = col.getBoundingClientRect();
         const m = clamp(Math.floor((p.clientY - r.top) / HOUR * 60 / SNAP) * SNAP, 0, 1440 - Math.min(dur, 1440));
         ts = dayMin(d, m);
         if (!ghost || ghost.parentElement !== col){ if (ghost) ghost.remove(); ghost = h("div", {class:"ev draft ghost"}); col.append(ghost); }
@@ -2280,11 +2328,21 @@ function dragAllday(e, ev, el){
         return;
       }
       target = "allday"; if (ghost){ ghost.remove(); ghost = null; }
-      const i = idx(p); di = dayDiff(days[i], days[i0]);
-      el.classList.add("drag"); el.style.opacity = ".9"; el.style.transform = `translateX(${(i - i0) * area.getBoundingClientRect().width / n}px)`;
+      if (el.isConnected){
+        const i = idx(p); di = dayDiff(days[i], day0);
+        el.classList.add("drag"); el.style.opacity = ".9"; el.style.transform = `translateX(${(i - i0) * area.getBoundingClientRect().width / n}px)`;
+        return;
+      }
+      // 다른 주로 넘긴 뒤: 지금 화면의 종일 줄에 그림자 막대
+      const ar = document.querySelector(".gall .area"); if (!ar) return;
+      const vd = viewDays(), k = vd.length, i = idx(p, ar, k); di = dayDiff(vd[i], day0);
+      const c0 = dayDiff(addDays(sDay, di), vd[0]), c1 = dayDiff(addDays(eDay, di), vd[0]);
+      if (!bar || bar.parentElement !== ar){ dropBar(); bar = h("div", {class:"bar solid draft ghost"}, tt(ev)); ar.append(bar); }
+      const a = clamp(c0, 0, k - 1), b = clamp(c1, 0, k - 1);
+      bar.style.cssText = `--c:${evColor(ev)};top:3px;height:22px;left:calc(${a / k * 100}% + 3px);width:calc(${(b - a + 1) / k * 100}% - 6px)` + (c1 < 0 || c0 > k - 1 ? ";display:none" : "");
     },
     up(_, moved, cancel){
-      if (ghost) ghost.remove();
+      if (ghost) ghost.remove(); dropBar();
       doneHover(null);
       if (cancel){ renderStage(); return; }
       if (!moved){ select(ev); return; }
@@ -2300,6 +2358,7 @@ function dragMonth(e, ev, el){
   const base = ev.allDay ? sod(ev.start) : logicalDay(ev.start);
   let d1 = d0; const span = dayDiff(ev.allDay ? lastDayOf(ev) : logicalDay(addMin(ev.end, -1)), base);
   drag(e, {
+    nav: () => hideCopies(keyOf(ev), el, "fade"),
     move(p){ const d = monthDateAt(p); if (d) d1 = d; const a = addDays(base, dayDiff(d1, d0)); hiRange(ymd(a), ymd(addDays(a, span))); el.classList.add("drag"); },
     up(_, moved, cancel){
       hiRange(null); el.classList.remove("drag");
