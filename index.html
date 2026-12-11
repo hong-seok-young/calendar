@@ -21,6 +21,7 @@
   --accent:#3b6ff5;--accent-weak:rgba(59,111,245,.12);--red:#e5484d;--ok:#22a06b;--warn:#e8a317;
   --shadow:0 12px 40px rgba(15,18,25,.16),0 0 0 1px rgba(15,18,25,.06);
   --hour:48px;
+  --fill:35%;--fill-h:46%;--sun:#e5484d;--sat:#3b6ff5;
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme=light]){color-scheme:dark;
@@ -28,14 +29,16 @@
     --text:#e6e7ea;--text2:#b3b7bf;--muted:#7d828b;--line:#2c2e34;--line2:#232529;
     --hover:rgba(255,255,255,.06);--hover2:rgba(255,255,255,.11);
     --accent:#6f95ff;--accent-weak:rgba(111,149,255,.18);
-    --shadow:0 12px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07);}
+    --shadow:0 12px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07);
+    --fill:42%;--fill-h:54%;--sun:#ff7b7f;--sat:#7ea2ff;}
 }
 :root[data-theme=dark]{color-scheme:dark;
   --bg:#17181b;--side:#1c1d21;--surface:#1f2024;--raised:#26282d;
   --text:#e6e7ea;--text2:#b3b7bf;--muted:#7d828b;--line:#2c2e34;--line2:#232529;
   --hover:rgba(255,255,255,.06);--hover2:rgba(255,255,255,.11);
   --accent:#6f95ff;--accent-weak:rgba(111,149,255,.18);
-  --shadow:0 12px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07);}
+  --shadow:0 12px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07);
+  --fill:42%;--fill-h:54%;--sun:#ff7b7f;--sat:#7ea2ff;}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
@@ -167,6 +170,10 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .ghead .d{padding:9px 0 7px;cursor:pointer;border-radius:8px;margin:2px;display:flex;align-items:center;justify-content:center;gap:6px}
 .ghead .d:hover{background:var(--hover)}
 .ghead .d .w{font-size:12.5px;color:var(--muted)}
+.sun,.ghead .d.sun .w,.ghead .d.sun .n,.mhead .sun,.mcell.sun .n,.mini .sun,.mini td.sun button{color:var(--sun)}
+.sat,.ghead .d.sat .w,.ghead .d.sat .n,.mhead .sat,.mcell.sat .n,.mini .sat,.mini td.sat button{color:var(--sat)}
+.mcell.out .n,.mini td.out button{opacity:.45}
+.mini td.today button{color:#fff !important}
 .ghead .d .n{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 5px;border-radius:7px;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .ghead .d.today .n{background:var(--red);color:#fff}
 .ghead .d.today .w{color:var(--red);font-weight:600}
@@ -192,29 +199,29 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .now.dim::before{display:none}
 
 /* events */
-.ev{--c:#3b6ff5;position:absolute;border-radius:5px;background:color-mix(in srgb,var(--c) 17%,var(--bg));border-left:3px solid var(--c);padding:2px 5px 2px 6px;overflow:hidden;font-size:12px;line-height:1.3;color:var(--text);cursor:pointer;user-select:none;touch-action:none;box-shadow:0 0 0 1px var(--bg)}
-.ev:hover{background:color-mix(in srgb,var(--c) 26%,var(--bg))}
+.ev{--c:#3b6ff5;position:absolute;border-radius:6px;background:color-mix(in srgb,var(--c) var(--fill),var(--bg));padding:3px 6px;overflow:hidden;font-size:12px;line-height:1.3;color:var(--text);cursor:pointer;user-select:none;touch-action:none;box-shadow:0 0 0 1px var(--bg)}
+.ev:hover{background:color-mix(in srgb,var(--c) var(--fill-h),var(--bg))}
 .ev .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;word-break:break-all}
-.ev .m{color:var(--text2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev .m{color:color-mix(in srgb,var(--text) 72%,transparent);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev.sh{padding-top:0;padding-bottom:0;display:flex;align-items:center}
 .ev.sh .t{white-space:nowrap}
 .ev.sh .m{display:inline;margin-left:4px;font-weight:400}
 .ev .rz{position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize}
-.past{opacity:.6;filter:saturate(.25)}
+.past{opacity:.55}
 .ev.sel,.bar.sel{background:var(--c);color:var(--tc);box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:5;opacity:1}
 .ev.sel .m{color:inherit;opacity:.85}
-.needs{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--c) 15%,var(--bg)) 0 6px,var(--bg) 6px 12px) !important;outline:1px dashed var(--c);outline-offset:-1px}
+.needs{background:repeating-linear-gradient(-45deg,color-mix(in srgb,var(--c) var(--fill),var(--bg)) 0 6px,color-mix(in srgb,var(--c) 10%,var(--bg)) 6px 12px) !important;outline:1px dashed var(--c);outline-offset:-1px}
 .tent{outline:1px dashed var(--c);outline-offset:-1px}
 .declined{opacity:.45}.declined .t,.declined .tt{text-decoration:line-through}
-.draft{background:color-mix(in srgb,var(--c) 30%,var(--bg)) !important;box-shadow:0 0 0 2px var(--c),0 6px 18px rgba(0,0,0,.15);z-index:6;opacity:1}
+.draft{background:color-mix(in srgb,var(--c) 45%,var(--bg)) !important;box-shadow:0 0 0 2px var(--c),0 6px 18px rgba(0,0,0,.15);z-index:6;opacity:1}
 .ghost{pointer-events:none;font-size:11.5px;font-weight:600;padding:2px 6px}
 .ev.drag{z-index:10;box-shadow:0 10px 24px rgba(0,0,0,.25);opacity:.95}
 body.dragging,body.dragging *{cursor:grabbing !important;user-select:none}
 
 /* bars (all-day row + month) */
 .bar{--c:#3b6ff5;position:absolute;height:20px;display:flex;align-items:center;gap:5px;padding:0 6px;font-size:12px;border-radius:5px;white-space:nowrap;overflow:hidden;cursor:pointer;user-select:none;touch-action:none;color:var(--text)}
-.bar.solid{background:color-mix(in srgb,var(--c) 24%,var(--bg));font-weight:550}
-.bar.solid:hover{background:color-mix(in srgb,var(--c) 34%,var(--bg))}
+.bar.solid{background:color-mix(in srgb,var(--c) var(--fill),var(--bg));font-weight:550}
+.bar.solid:hover{background:color-mix(in srgb,var(--c) var(--fill-h),var(--bg))}
 .bar.cl{border-top-left-radius:0;border-bottom-left-radius:0}.bar.cr{border-top-right-radius:0;border-bottom-right-radius:0}
 .bar.dt:hover{background:var(--hover)}
 .bar .d{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
@@ -298,6 +305,21 @@ select.inp{cursor:pointer}
 .pal .it .ic{color:var(--muted)}
 .pal .foot{border-top:1px solid var(--line);padding:7px 14px;font-size:11.5px;color:var(--muted)}
 .pal .none{padding:18px;color:var(--muted);text-align:center}
+.pop.daypop{width:340px;padding:0;gap:0;border-radius:18px;overflow:hidden;max-height:76vh}
+.dphd{display:flex;align-items:baseline;gap:10px;padding:18px 18px 14px;background:var(--hover)}
+.dpn{font-size:30px;font-weight:700;line-height:1}.dpw{font-size:16px;font-weight:700}
+.dphd .ib{align-self:center}
+.dplist{display:flex;flex-direction:column;overflow:auto;padding:6px 10px}
+.dpit{display:grid;grid-template-columns:52px 4px minmax(0,1fr);gap:12px;align-items:center;text-align:left;padding:12px 8px;border-bottom:1px solid var(--line);border-radius:0}
+.dpit:last-child{border-bottom:0}
+.dpit:hover{background:var(--hover);border-radius:8px}
+.dpt{font-size:15px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.dpbar{width:4px;height:34px;border-radius:2px;background:color-mix(in srgb,var(--c) 75%,var(--bg))}
+.dpc{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dpc .tt{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dpempty{padding:22px 8px;text-align:center}
+.dpadd{display:flex;align-items:center;justify-content:space-between;margin:8px 14px 14px;padding:12px 18px;border-radius:999px;background:var(--hover2);color:var(--text2);font-size:15px}
+.dpadd:hover{background:color-mix(in srgb,var(--accent) 14%,var(--hover2));color:var(--text)}
 .pop{position:fixed;width:240px;background:var(--raised);border-radius:10px;box-shadow:var(--shadow);padding:8px;display:flex;flex-direction:column;gap:1px;max-height:60vh;overflow:auto}
 .pop .ph2{font-size:12px;font-weight:700;padding:2px 6px 6px}
 .pop .bar{position:static;height:24px;width:100%}
@@ -459,6 +481,7 @@ const parseYMD = s => { const [y,m,dd] = s.split("-").map(Number); return new Da
 const sameDay = (a,b) => a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
 const dayDiff = (a,b) => Math.round((sod(a) - sod(b)) / 864e5);
 const isWeekend = d => d.getDay() === 0 || d.getDay() === 6;
+const wdCls = dow => dow === 0 ? " sun" : dow === 6 ? " sat" : "";
 const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
 const snap = m => Math.round(m / SNAP) * SNAP;
 const ampm = H => H < 12 ? "오전" : "오후";
@@ -1345,7 +1368,7 @@ function miniCal(){
       const d = addDays(start, w*7 + i);
       const inr = S.view !== "month" && d >= ra && d < rb && (SET.weekends || S.view !== "week" || !isWeekend(d));
       const prevIn = inr && i > 0 && addDays(d,-1) >= ra; const nextIn = inr && i < 6 && addDays(d,1) < rb;
-      cells.push(h("td", {class:[d.getMonth() !== m0.getMonth() ? "out" : "", sameDay(d,t) ? "today" : "", inr ? "inr" : "", inr && !prevIn ? "first" : "", inr && !nextIn ? "last" : ""].join(" ")},
+      cells.push(h("td", {class:[wdCls(d.getDay()).trim(), d.getMonth() !== m0.getMonth() ? "out" : "", sameDay(d,t) ? "today" : "", inr ? "inr" : "", inr && !prevIn ? "first" : "", inr && !nextIn ? "last" : ""].join(" ")},
         h("button", {"aria-label":fmtD(d), onclick:() => { S.cursor = d; S.flashDay = ymd(d); afterNav(); }}, d.getDate())));
     }
     rows.push(h("tr", null, cells));
@@ -1356,7 +1379,7 @@ function miniCal(){
       h("span", null,
         h("button", {class:"ib sm", "aria-label":"이전 달", onclick:() => { S.mini = new Date(m0.getFullYear(), m0.getMonth()-1, 1); renderSide(); }}, icon("left", 14)),
         h("button", {class:"ib sm", "aria-label":"다음 달", onclick:() => { S.mini = new Date(m0.getFullYear(), m0.getMonth()+1, 1); renderSide(); }}, icon("right", 14)))),
-    h("table", null, h("thead", null, h("tr", null, Array.from({length:7}, (_,i) => h("th", null, DOW[(SET.weekStart + i) % 7])))), h("tbody", null, rows)));
+    h("table", null, h("thead", null, h("tr", null, Array.from({length:7}, (_,i) => h("th", {class:wdCls((SET.weekStart + i) % 7).trim()}, DOW[(SET.weekStart + i) % 7])))), h("tbody", null, rows)));
 }
 function nextUp(){
   const now = new Date(), end = addDays(sod(now), 1);
@@ -1594,7 +1617,7 @@ function gridView(){
       h("button", {class:"tzadd", title:"시간대 추가", "aria-label":"시간대 추가", onclick:() => openTzPicker()}, "+"),
       zones.map((z, i) => h("button", {class:"tzl" + (z === TZ ? " primary" : ""), style:`width:${TZW}px`, title: z === TZ ? `${z} (기본)` : `${z} · 클릭해서 빼기`,
         onclick: z === TZ ? null : () => { SET.tzs = SET.tzs.filter(x => x !== z); saveSet(); renderStage(); toast(`${z} 시간대를 뺐어요`); }}, tzShort(z, days[0])))),
-    days.map(d => h("div", {class:"d" + (sameDay(d,t) ? " today" : "") + (flash === ymd(d) ? " flash" : ""), title:"이 날짜를 일 보기로", onclick:() => { S.cursor = d; setView("day"); }},
+    days.map(d => h("div", {class:"d" + (sameDay(d,t) ? " today" : "") + wdCls(d.getDay()) + (flash === ymd(d) ? " flash" : ""), title:"이 날짜를 일 보기로", onclick:() => { S.cursor = d; setView("day"); }},
       h("span", {class:"w"}, DOW[d.getDay()]), h("span", {class:"n"}, d.getDate()))));
 
   // 종일 줄
@@ -1660,13 +1683,13 @@ function monthView(stageH){
   const rowH = ((stageH || 600) - 30) / weeks;
   const maxL = Math.max(1, Math.floor((rowH - 30) / 22));
   const list = allEvents();
-  const head = h("div", {class:"mhead"}, Array.from({length:7}, (_,i) => h("div", null, DOW[(SET.weekStart + i) % 7])));
+  const head = h("div", {class:"mhead"}, Array.from({length:7}, (_,i) => h("div", {class:wdCls((SET.weekStart + i) % 7).trim()}, DOW[(SET.weekStart + i) % 7])));
   const rows = [];
   for (let w = 0; w < weeks; w++){
     const ws = addDays(start, w*7), we = addDays(ws, 7);
     const cells = Array.from({length:7}, (_,i) => {
       const d = addDays(ws, i);
-      return h("div", {class:"mcell" + (d.getMonth() !== first.getMonth() ? " out" : "") + (sameDay(d,t) ? " today" : "") + (isWeekend(d) ? " wkend" : "") + (mflash === ymd(d) ? " flash" : ""), "data-date":ymd(d)},
+      return h("div", {class:"mcell" + (d.getMonth() !== first.getMonth() ? " out" : "") + (sameDay(d,t) ? " today" : "") + (isWeekend(d) ? " wkend" : "") + wdCls(d.getDay()) + (mflash === ymd(d) ? " flash" : ""), "data-date":ymd(d)},
         h("span", {class:"n"}, d.getDate() === 1 ? `${d.getMonth()+1}월 1일` : d.getDate()));
     });
     const segs = [];
@@ -1696,21 +1719,31 @@ function monthView(stageH){
 function monthEl(s){
   const e = s.e, c = evColor(e);
   const st = `--c:${c};--tc:${textOn(c)};top:${28 + s.lane*22}px;left:calc(${s.c0/7*100}% + 3px);width:calc(${(s.c1-s.c0+1)/7*100}% - 6px)`;
-  if (s.bar) return h("div", {class:evCls(e, "bar solid") + (s.cl ? " cl" : "") + (s.cr ? " cr" : ""), style:st, "data-key":keyOf(e), title:tt(e)},
-    h("span", {class:"tt"}, (!e.allDay ? fmtTs(e.start) + " " : "") + tt(e)));
-  return h("div", {class:evCls(e, "bar dt"), style:st, "data-key":keyOf(e), title:`${tt(e)} · ${fmtT(e.start)} – ${fmtT(e.end)}`},
-    h("span", {class:"d"}), h("span", {class:"tm"}, fmtTs(e.start)), h("span", {class:"tt"}, tt(e)));
+  return h("div", {class:evCls(e, "bar solid") + (s.cl ? " cl" : "") + (s.cr ? " cr" : ""), style:st, "data-key":keyOf(e),
+    title: e.allDay ? tt(e) : `${tt(e)} · ${fmtT(e.start)} – ${fmtT(e.end)}`}, h("span", {class:"tt"}, tt(e)));
 }
 function dayPopover(d, anchor){
-  const r = anchor.getBoundingClientRect(), d1 = addDays(d,1);
-  const evs = allEvents().filter(e => e.start < d1 && e.end > d).sort(cmpEv);
-  const m = modal([h("div", {class:"ph2"}, fmtD(d)),
-    evs.map(e => { const c = evColor(e); return h("button", {class:"bar " + (e.allDay ? "solid" : "dt"), style:`--c:${c};--tc:${textOn(c)}`, onclick:() => { m.close(); openEdit(e); }},
-      e.allDay ? null : h("span", {class:"d"}), h("span", {class:"tm"}, e.allDay ? "종일" : fmtTs(e.start)), h("span", {class:"tt"}, tt(e))); })],
-    {cls:"pop", ovCls:"clear"});
-  const box = m.box;
-  box.style.left = Math.max(8, Math.min(r.left - 20, innerWidth - 250)) + "px";
-  box.style.top = Math.max(8, Math.min(r.top - 60, innerHeight - box.offsetHeight - 10)) + "px";
+  const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor, d1 = addDays(d,1);
+  const evs = allEvents().filter(e => !e.draft && e.start < d1 && e.end > d).sort(cmpEv);
+  const short = e => is24() ? hm(e.start) : `${e.start.getHours() % 12 || 12}:${pad(e.start.getMinutes())}`;
+  const m = modal([
+    h("div", {class:"dphd"}, h("span", {class:"dpn" + wdCls(d.getDay())}, d.getDate()), h("span", {class:"dpw" + wdCls(d.getDay())}, `${DOW[d.getDay()]}요일`),
+      h("span", {class:"sp"}), h("button", {class:"ib", title:"일 보기로", "aria-label":"일 보기로", onclick:() => { m.close(); S.cursor = d; setView("day"); }}, icon("cal"))),
+    h("div", {class:"dplist"}, evs.length ? evs.map(e => { const c = evColor(e);
+      return h("button", {class:"dpit" + (e.selfStatus === "declined" ? " declined" : ""), style:`--c:${c}`, onclick:() => { m.close(); openEdit(e); }},
+        h("span", {class:"dpt"}, e.allDay ? "종일" : short(e)), h("span", {class:"dpbar"}),
+        h("span", {class:"dpc"}, h("span", {class:"tt"}, tt(e)), h("span", {class:"note"}, e.allDay ? (sameDay(e.start, addDays(e.end, -1)) ? "종일" : `${e.start.getMonth()+1}월 ${e.start.getDate()}일 – ${addDays(e.end,-1).getMonth()+1}월 ${addDays(e.end,-1).getDate()}일`) : `${fmtT(e.start)} - ${fmtT(e.end)}`)));
+    }) : h("div", {class:"note dpempty"}, "일정이 없어요")),
+    h("button", {class:"dpadd", onclick:() => {
+      m.close();
+      const now = new Date(); let st;
+      if (sameDay(d, now)){ st = new Date(now); st.setMinutes(Math.ceil((st.getMinutes() + 1) / 30) * 30, 0, 0); } else { st = new Date(d); st.setHours(9, 0, 0, 0); }
+      openCreate({start:st, end:addMin(st, SET.dur), allDay:false});
+    }}, h("span", null, `${d.getMonth()+1}월 ${d.getDate()}일에 추가`), icon("plus", 20))],
+    {cls:"pop daypop", ovCls:"clear"});
+  const box = m.box, w = box.offsetWidth, hh = box.offsetHeight;
+  box.style.left = clamp(r.left + (r.width || 0) / 2 - w / 2, 8, innerWidth - w - 8) + "px";
+  box.style.top = clamp(r.top - 20, 8, innerHeight - hh - 8) + "px";
 }
 
 /* ================= pointer interactions ================= */
@@ -1811,12 +1844,17 @@ function startCreateAll(e, area, touch){
 }
 function startCreateMonth(e, touch){
   const d0 = monthDateAt(e); if (!d0) return;
-  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (S.panel) closePanel(); else openCreate({start:d0, end:addDays(d0,1), allDay:true}); } }}); return; }
+  const cell = e.target.closest(".mcell") || document.querySelector(`.mcell[data-date="${ymd(d0)}"]`);
+  if (touch){ drag(e, {threshold:8, move(){}, up(_, moved, cancel){ if (!moved && !cancel){ if (S.panel) closePanel(); else dayPopover(d0, cell); } }}); return; }
   e.preventDefault();
-  let d1 = d0; hiRange(ymd(d0), ymd(d0));
-  drag(e, {threshold:0,
+  let d1 = d0;
+  drag(e, {threshold:6,
     move(ev){ const d = monthDateAt(ev); if (d){ d1 = d; const [a,b] = d0 <= d1 ? [d0,d1] : [d1,d0]; hiRange(ymd(a), ymd(b)); } },
-    up(_, moved, cancel){ hiRange(null); if (cancel) return; const [a,b] = d0 <= d1 ? [d0,d1] : [d1,d0]; openCreate({start:a, end:addDays(b,1), allDay:true}); }});
+    up(_, moved, cancel){
+      hiRange(null); if (cancel) return;
+      if (!moved){ dayPopover(d0, cell); return; }
+      const [a,b] = d0 <= d1 ? [d0,d1] : [d1,d0]; openCreate({start:a, end:addDays(b,1), allDay:true});
+    }});
 }
 function startEvDrag(e, ev, el, resize){
   e.preventDefault();
