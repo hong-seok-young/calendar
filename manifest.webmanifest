@@ -3,7 +3,7 @@
   "short_name": "캘린더",
   "description": "Google 캘린더와 연동되는 일·주·월 캘린더",
   "lang": "ko",
-  "id": "./",
+  "id": "/calendar/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
