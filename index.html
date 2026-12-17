@@ -1895,7 +1895,7 @@ function renderStage(){
   const gb = st.querySelector(".gbody");
   gb.scrollTop = prev ?? initialScroll();
   const sb = gb.offsetWidth - gb.clientWidth;
-  st.querySelectorAll(".ghead,.gall,.gdone").forEach(x => x.style.setProperty("--sb", sb + "px"));
+  st.querySelectorAll(".ghead,.gall,.gdone,.gauto").forEach(x => x.style.setProperty("--sb", sb + "px"));
 }
 function initialScroll(){
   const now = new Date(), [a,b] = range();
