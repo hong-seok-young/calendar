@@ -211,6 +211,15 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .dchip .tt{overflow:hidden;text-overflow:ellipsis;text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--text) 35%,transparent)}
 .dmore{font-size:11px;color:var(--muted);text-align:left;padding:0 4px}
 .dmore:hover{color:var(--text)}
+.gauto{display:grid;flex:none;padding-right:var(--sb,0px);border-bottom:1px solid var(--line)}
+.gauto .lbl{font-size:10.5px;color:var(--muted);font-weight:700;text-align:right;padding:6px 8px 0 0;white-space:nowrap}
+.gauto .darea{min-height:24px}
+.acell{border-left:1px solid var(--line);padding:3px;display:flex;gap:3px;align-items:center;min-width:0}
+.achip{flex:1;min-width:0;display:flex;gap:4px;align-items:center;font-size:11.5px;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--c) 16%,var(--bg));color:var(--text2);white-space:nowrap;overflow:hidden;text-align:left}
+.achip:hover{background:color-mix(in srgb,var(--c) 26%,var(--bg))}
+.achip .tt{overflow:hidden;text-overflow:ellipsis}
+.amore{flex:none;font-size:11px;color:var(--muted);padding:0 3px}
+.amore:hover{color:var(--text)}
 .dhint{position:absolute;inset:0;display:flex;align-items:center;padding-left:10px;font-size:11px;color:var(--muted);pointer-events:none;white-space:nowrap;overflow:hidden}
 .donebox{display:flex;align-items:center;gap:8px;background:color-mix(in srgb,var(--ok) 12%,var(--bg));border-radius:8px;padding:7px 10px;font-size:12.5px}
 .dlist{display:flex;flex-direction:column}
@@ -432,6 +441,8 @@ const DEFAULT_CLIENT_ID = "663231079164-1d29mdrf97rn6l3ccpkqpcklv298mg6u.apps.go
 const SCOPES = "https://www.googleapis.com/auth/calendar.calendarlist https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.app.created";
 const LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist";
 const DONE_TAG = "calendar-app:done";   // '한 일' 보관함 캘린더 설명에 넣는 표시
+const AUTO_TAG = "calendar-app:auto";   // 이 표시가 설명에 있거나 이름이 "업무자동화"인 캘린더는 한 일 아래 한 줄에 모아 보여 줌
+const isAutoCal = c => !!c && !c.done && (c.auto || c.name === "업무자동화");
 const API = "https://www.googleapis.com/calendar/v3";
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 let HOUR = 48; const SNAP = 15;   // HOUR: 1시간의 높이(px), 확대/축소로 바뀜
@@ -949,7 +960,7 @@ function GoogleBackend(cid){
           do { const j = await call(a.email, "GET", "/users/me/calendarList", {query:{maxResults:250, pageToken}}); items.push(...(j.items || [])); pageToken = j.nextPageToken; } while (pageToken);
           list = items.filter(c => !c.deleted && !c.hidden)
             .sort((x,y) => (y.primary ? 1 : 0) - (x.primary ? 1 : 0))
-            .map(c => ({gid:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", colorId:c.colorId || "", role:c.accessRole, primary:!!c.primary, selected:c.selected === true || !!c.primary, done:(c.description || "").includes(DONE_TAG)}));   // Google은 체크 해제된 캘린더의 selected를 아예 안 보냄
+            .map(c => ({gid:c.id, name:c.summaryOverride || c.summary || c.id, color:c.backgroundColor || "#4285f4", colorId:c.colorId || "", role:c.accessRole, primary:!!c.primary, selected:c.selected === true || !!c.primary, done:(c.description || "").includes(DONE_TAG), auto:(c.description || "").includes(AUTO_TAG)}));   // Google은 체크 해제된 캘린더의 selected를 아예 안 보냄
           calCache[a.email] = list; saveCache();
         } catch(e){ if (!isAuth(e)) firstErr = firstErr || e; }
       }
@@ -1958,7 +1969,9 @@ function gridView(){
   const zones = [...SET.tzs, TZ];
   const cols = `grid-template-columns:${gutterWidth()}px repeat(${n},minmax(0,1fr))`;
   const va = days[0], vb = dayMin(addDays(days[n - 1], 1), 0);
-  const list = allEvents().filter(e => e.start < vb && e.end > va);
+  const inView = allEvents().filter(e => e.start < vb && e.end > va);
+  const autoEv = e => isAutoCal(calById(e.calId));
+  const list = inView.filter(e => !autoEv(e)), autoList = inView.filter(autoEv);
   const flash = S.flashDay; S.flashDay = null;
 
   const head = h("div", {class:"ghead", style:cols},
@@ -2003,6 +2016,18 @@ function gridView(){
           l.length > lim ? h("button", {class:"dmore", title:"한 일 모두 보기", onclick:() => { SET.doneOpen = true; saveSet(); renderStage(); }}, `+${l.length - lim}개`)
           : SET.doneOpen && l.length > 3 ? h("button", {class:"dmore", title:"3개까지만 보기", onclick:() => { SET.doneOpen = false; saveSet(); renderStage(); }}, "− 접기") : null))));
   }
+  // 업무자동화 줄 (한 일 아래, 하루 한 줄: 가장 최근 것 하나 + 나머지는 +N)
+  let autoRow = null;
+  if (autoList.length){
+    const per = days.map(d => autoList.filter(e => e.allDay ? (e.start < addDays(d,1) && e.end > d) : sameDay(logicalDay(e.start), d)).sort((a, b) => b.start - a.start));
+    autoRow = h("div", {class:"gauto", style:cols},
+      h("div", {class:"lbl", title:"업무자동화 캘린더 (왼쪽 목록에서 끌 수 있어요)"}, "자동화"),
+      h("div", {class:"darea", style:`grid-template-columns:repeat(${n},minmax(0,1fr))`},
+        per.map((l, i) => h("div", {class:"acell"},
+          l.length ? h("button", {class:"achip", style:`--c:${evColor(l[0])}`, title:`${tt(l[0])} · ${l[0].allDay ? "종일" : fmtT(l[0].start)}`, onclick:() => openEdit(l[0])},
+            h("span", {class:"tt"}, tt(l[0]))) : null,
+          l.length > 1 ? h("button", {class:"amore", title:"이날 업무자동화 모두 보기", onclick:e => dayPopover(days[i], e.currentTarget, null, autoEv)}, `+${l.length - 1}`) : null))));
+  }
   const all = h("div", {class:"gall", style:cols},
     h("button", {class:"lbl", title: lanes > 1 ? (SET.allDayCollapsed ? "종일 일정 펼치기" : "종일 일정 접기") : "", onclick:() => { if (lanes > 1){ SET.allDayCollapsed = !SET.allDayCollapsed; saveSet(); renderStage(); } }},
       lanes > 1 ? h("span", {class:"car" + (SET.allDayCollapsed ? " shut" : "")}, "▾") : null, "종일", hiddenCount ? h("span", {class:"more"}, ` +${hiddenCount}`) : null),
@@ -2027,7 +2052,7 @@ function gridView(){
       (S.avail ? availEls(d) : null),
       todayIn ? h("div", {class:"now" + (sameDay(d,t) ? "" : " dim"), style:`top:${nowMin/60*HOUR}px`}) : null);
   });
-  return [head, doneRow, all, h("div", {class:"gbody" + (S.avail ? " availmode" : ""), style:cols}, gut, colEls)].filter(Boolean);
+  return [head, doneRow, autoRow, all, h("div", {class:"gbody" + (S.avail ? " availmode" : ""), style:cols}, gut, colEls)].filter(Boolean);
 }
 const doneColor = e => e.origCal && calById(e.origCal) ? calColor(e.origCal) : "#9aa0a6";
 function doneChip(e){
@@ -2093,9 +2118,9 @@ function monthEl(s){
   return h("div", {class:evCls(e, "bar solid") + (s.cl ? " cl" : "") + (s.cr ? " cr" : ""), style:st, "data-key":keyOf(e),
     title: e.allDay ? tt(e) : `${tt(e)} · ${fmtT(e.start)} – ${fmtT(e.end)}`}, h("span", {class:"tt"}, tt(e)));
 }
-function dayPopover(d, anchor, pt){
+function dayPopover(d, anchor, pt, only){
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor, d1 = addDays(d,1);
-  const evs = allEvents().filter(e => !e.draft && (e.allDay ? e.start < d1 && e.end > d : e.start < dayMin(d, 1440) && e.end > dayMin(d, 0))).sort(cmpEv);
+  const evs = allEvents().filter(e => !e.draft && (!only || only(e)) && (e.allDay ? e.start < d1 && e.end > d : e.start < dayMin(d, 1440) && e.end > dayMin(d, 0))).sort(cmpEv);
   const short = e => is24() ? hm(e.start) : `${e.start.getHours() % 12 || 12}:${pad(e.start.getMinutes())}`;
   const m = modal([
     h("div", {class:"dphd"}, h("span", {class:"dpn" + wdCls(d.getDay())}, d.getDate()), h("span", {class:"dpw" + wdCls(d.getDay())}, `${DOW[d.getDay()]}요일`),
