@@ -220,6 +220,9 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .achip .tt{overflow:hidden;text-overflow:ellipsis}
 .amore{flex:none;font-size:11px;color:var(--muted);padding:0 3px}
 .amore:hover{color:var(--text)}
+.dchip.sel,.achip.sel{background:var(--c);color:var(--tc);box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.dchip.sel .ck,.dchip.sel .tt{color:inherit;text-decoration-color:currentColor}
+.amore.sel{color:var(--text);font-weight:700}
 .dhint{position:absolute;inset:0;display:flex;align-items:center;padding-left:10px;font-size:11px;color:var(--muted);pointer-events:none;white-space:nowrap;overflow:hidden}
 .donebox{display:flex;align-items:center;gap:8px;background:color-mix(in srgb,var(--ok) 12%,var(--bg));border-radius:8px;padding:7px 10px;font-size:12.5px}
 .dlist{display:flex;flex-direction:column}
@@ -2024,9 +2027,9 @@ function gridView(){
       h("div", {class:"lbl", title:"업무자동화 캘린더 (왼쪽 목록에서 끌 수 있어요)"}, "자동화"),
       h("div", {class:"darea", style:`grid-template-columns:repeat(${n},minmax(0,1fr))`},
         per.map((l, i) => h("div", {class:"acell"},
-          l.length ? h("button", {class:"achip", style:`--c:${evColor(l[0])}`, title:`${tt(l[0])} · ${l[0].allDay ? "종일" : fmtT(l[0].start)}`, onclick:() => openEdit(l[0])},
+          l.length ? h("button", {class:"achip" + (isSelEv(l[0]) ? " sel" : ""), style:`--c:${evColor(l[0])};--tc:${textOn(evColor(l[0]))}`, title:`${tt(l[0])} · ${l[0].allDay ? "종일" : fmtT(l[0].start)}`, onclick:() => openEdit(l[0])},
             h("span", {class:"tt"}, tt(l[0]))) : null,
-          l.length > 1 ? h("button", {class:"amore", title:"이날 업무자동화 모두 보기", onclick:e => dayPopover(days[i], e.currentTarget, null, autoEv)}, `+${l.length - 1}`) : null))));
+          l.length > 1 ? h("button", {class:"amore" + (l.slice(1).some(isSelEv) ? " sel" : ""), title:"이날 업무자동화 모두 보기", onclick:e => dayPopover(days[i], e.currentTarget, null, autoEv)}, `+${l.length - 1}`) : null))));
   }
   const all = h("div", {class:"gall", style:cols},
     h("button", {class:"lbl", title: lanes > 1 ? (SET.allDayCollapsed ? "종일 일정 펼치기" : "종일 일정 접기") : "", onclick:() => { if (lanes > 1){ SET.allDayCollapsed = !SET.allDayCollapsed; saveSet(); renderStage(); } }},
@@ -2055,8 +2058,9 @@ function gridView(){
   return [head, doneRow, autoRow, all, h("div", {class:"gbody" + (S.avail ? " availmode" : ""), style:cols}, gut, colEls)].filter(Boolean);
 }
 const doneColor = e => e.origCal && calById(e.origCal) ? calColor(e.origCal) : "#9aa0a6";
+const isSelEv = e => S.sel === keyOf(e) || S.multi.has(keyOf(e));
 function doneChip(e){
-  return h("div", {class:"dchip", "data-dkey":keyOf(e), style:`--c:${doneColor(e)}`, title:`${tt(e)} · ${e.allDay ? "종일" : fmtT(e.start)}\n끌어서 캘린더로 되돌리기 · 오른쪽 클릭: 메뉴`},
+  return h("div", {class:"dchip" + (isSelEv(e) ? " sel" : ""), "data-dkey":keyOf(e), style:`--c:${doneColor(e)};--tc:${textOn(doneColor(e))}`, title:`${tt(e)} · ${e.allDay ? "종일" : fmtT(e.start)}\n끌어서 캘린더로 되돌리기 · 오른쪽 클릭: 메뉴`},
     h("span", {class:"ck"}, "✓"), h("span", {class:"tt"}, tt(e)));
 }
 function timedEl(sg, d0){
