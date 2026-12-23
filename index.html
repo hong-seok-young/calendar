@@ -384,6 +384,23 @@ select.inp{cursor:pointer}
 .keys.small{font-size:12.5px;gap:6px 12px}
 .next .btn{width:100%}
 .dlg.wide{width:min(640px,100%)}
+.hlist{display:flex;flex-direction:column;gap:2px;min-height:120px;overflow:auto}
+.hlist .lbl2{margin-top:8px}
+.hrow{border-radius:8px;padding:2px 4px}
+.hrow:hover{background:var(--hover)}
+.hhead{display:flex;align-items:center;gap:8px;min-width:0}
+.htime{font-size:12px;color:var(--muted);flex:none;width:62px}
+.hact{font-size:11.5px;font-weight:600;flex:none;padding:1px 6px;border-radius:5px;background:var(--hover);color:var(--text2)}
+.hact.h-delete{color:#d93025}.hact.h-create{color:#188038}.hact.h-done{color:var(--ok)}
+.htitle{flex:1;min-width:0;text-align:left;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:4px 0}
+.hnames{color:var(--muted);font-size:12px}
+.hdet{display:flex;flex-direction:column;gap:8px;padding:6px 0 10px 70px}
+.hfield{display:flex;flex-direction:column;gap:3px}
+.hk{font-size:11.5px;color:var(--muted);font-weight:600}
+.hval{display:flex;gap:6px;align-items:flex-start}
+.hval pre{flex:1;margin:0;white-space:pre-wrap;word-break:break-word;font:inherit;font-size:12.5px;padding:5px 8px;border-radius:6px;background:var(--hover);max-height:220px;overflow:auto}
+.hval.old pre{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--text) 30%,transparent);color:var(--text2)}
+.harr{font-size:11px;color:var(--muted);padding-left:8px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:13px;align-items:center}
 .keys .kbd{justify-self:start}
 hr{border:0;border-top:1px solid var(--line);margin:2px 0;width:100%}
@@ -511,6 +528,7 @@ const ICONS = {
   dup:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>',
   bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>',
   lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  hist:'<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/>',
   out:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', download:'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', key:'<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>', sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'
 };
 function icon(n, size = 16){
@@ -1715,6 +1733,7 @@ function renderSide(){
       S.be.caps.multi ? h("button", {class:"sbtn addacct", onclick:addAccount}, icon("plus"), "Google 계정 추가") : null),
     h("div", {class:"side-foot"},
       S.be.caps.done ? h("button", {class:"sbtn", onclick:() => openDonePanel()}, icon("check"), "한 일 모아 보기") : null,
+      h("button", {class:"sbtn", onclick:() => openHistory()}, icon("hist"), "변경 기록"),
       h("button", {class:"sbtn", onclick:() => startAvail()}, icon("copy"), "빈 시간 공유", h("span", {class:"kbd"}, "S")),
       !isStandalone() && !window.claude ? h("button", {class:"sbtn", onclick:installApp}, icon("download"), "앱으로 설치") : null,
       h("button", {class:"sbtn", onclick:openSettings}, icon("gear"), "설정", h("span", {class:"kbd"}, `${MOD} ,`)),
@@ -2582,10 +2601,11 @@ async function deleteGroup(evs){
   const res = await Promise.allSettled(items.map(e => mutate(() => S.be.remove(e, {scope:"one", notify}))));
   const gone = items.filter((e, i) => res[i].status === "fulfilled"), bad = res.find(x => x.status === "rejected");
   if (bad){ items.filter((e, i) => res[i].status === "rejected").forEach(localAdd); renderAll(); failToast(bad.reason); }
+  for (const e of gone) histAdd("delete", e, histFields(e), {});
   if (!gone.length) return;
   const revivable = S.be.revive && !notify;
   offerUndo(`${gone.length}개 일정을 삭제했어요`, revivable
-    ? async () => { gone.forEach(localAdd); renderAll(); await Promise.allSettled(gone.map(e => mutate(() => S.be.revive(e)))); toast("되돌렸어요"); }
+    ? async () => { gone.forEach(localAdd); renderAll(); await Promise.allSettled(gone.map(e => mutate(() => S.be.revive(e)).then(() => histAdd("create", e, {}, histFields(e), {u:"실행 취소"})))); toast("되돌렸어요"); }
     : (gone.every(e => !e.recurring && !hasGuests(e)) ? async () => { for (const e of gone) await doCreate(e.calId, copyFields(e), {isUndo:true}); } : null));
 }
 // 끌어 놓을 때: Alt = 복제, ⌘/Ctrl = (반복 일정) 이 일정만 바로, ⇧⌘ = 이메일 없이 바로
@@ -2687,6 +2707,7 @@ async function doUpdate(ev, ch, {scope = "one", notify = false, isUndo = false, 
     renderAll(); failToast(err); return false;
   }
   if (scope !== "one") S.staleFar = true;   // 반복 일정 여러 회차가 바뀜: 받아 둔 먼 기간도 다시 확인
+  if (Object.keys(before).length) histAdd("update", after, before, Object.fromEntries(Object.keys(before).map(k => [k, after[k] ?? ""])), {u: isUndo ? "실행 취소" : "", scope, merge: silent && !isUndo});
   if (quiet) return after;
   if (isUndo){ toast("되돌렸어요"); return after; }
   const undo = Object.keys(before).length ? () => doUpdate(after, before, {scope, notify, isUndo:true}) : null;
@@ -2708,6 +2729,7 @@ async function doCreate(calId, f, {isUndo = false, select = false} = {}){
   const real = raw && raw.id ? norm(raw, calId) : null;
   if (real && f.recurrence) real.pending = true;   // 반복 일정은 회차를 다시 읽어 올 때까지 잠깐 편집 막음
   if (real) localAdd(real);
+  if (real) histAdd("create", real, {}, histFields(real), {u: isUndo ? "실행 취소" : ""});
   renderAll();
   if (isUndo){ toast("되돌렸어요"); return real; }
   offerUndo(f.recurrence ? "반복 일정을 만들었어요" : "일정을 만들었어요", real && !f.recurrence ? () => removeQuiet(real) : null);
@@ -2716,7 +2738,7 @@ async function doCreate(calId, f, {isUndo = false, select = false} = {}){
 }
 async function removeQuiet(ev){
   localRemove(ev); renderAll();
-  try { await mutate(() => S.be.remove(ev, {scope:"one", notify:false})); toast("되돌렸어요"); }
+  try { await mutate(() => S.be.remove(ev, {scope:"one", notify:false})); histAdd("delete", ev, histFields(ev), {}, {u:"실행 취소"}); toast("되돌렸어요"); }
   catch(err){ localAdd(ev); renderAll(); failToast(err); }
 }
 async function deleteEvent(ev, {scope = null, notify = null} = {}){
@@ -2742,12 +2764,13 @@ async function deleteEvent(ev, {scope = null, notify = null} = {}){
   S.sel = null; renderAll();
   try { await mutate(() => S.be.remove(ev, {scope, notify})); }
   catch(err){ S.events = snapshot; renderAll(); failToast(err); return; }
+  histAdd("delete", ev, histFields(ev), {}, {scope});
   if (scope !== "one") S.staleFar = true;
   const canUndo = scope === "one" && !hasGuests(ev) && (!ev.recurring || S.be.revive);
   const undo = async () => {
     if (S.be.revive){
       localAdd(ev); renderAll();
-      try { await mutate(() => S.be.revive(ev)); toast("되돌렸어요"); return; }
+      try { await mutate(() => S.be.revive(ev)); histAdd("create", ev, {}, histFields(ev), {u:"실행 취소"}); toast("되돌렸어요"); return; }
       catch(err){ localRemove(ev); renderAll(); if (ev.recurring){ failToast(err); return; } }
     }
     doCreate(ev.calId, copyFields(ev), {isUndo:true});
@@ -2768,6 +2791,123 @@ function offerUndo(msg, fn){
 }
 function doUndo(){ const fn = S.undo.pop(); if (fn) fn(); else toast("더 되돌릴 작업이 없어요"); }
 
+/* ----- 변경 기록: 만들기·고치기·지우기·옮기기를 고치기 전 내용과 함께 이 기기에 남김 (새로고침해도 유지, 언제든 그때 내용으로 복원) ----- */
+const HIST_MAX = 3000, HIST_FIELDS = ["title","allDay","start","end","location","description","colorId","calId"];
+const HIST = {list:null, saveT:0, view:null};
+const histEnc = o => { const r = {}; for (const k in o) r[k] = o[k] instanceof Date ? {d:+o[k]} : o[k]; return r; };
+const histDec = o => { const r = {}; for (const k in o || {}) r[k] = o[k] && typeof o[k] === "object" && "d" in o[k] ? new Date(o[k].d) : o[k]; return r; };
+const histFields = ev => { const r = {}; for (const k of HIST_FIELDS) r[k] = ev[k] ?? ""; return r; };
+async function histLoad(){
+  if (HIST.list) return HIST.list;
+  let l = null; try { l = window.indexedDB ? await idb.get("hist") : null; } catch(e){}
+  if (!HIST.list) HIST.list = Array.isArray(l) ? l : [];
+  return HIST.list;
+}
+function histSave(){ clearTimeout(HIST.saveT); HIST.saveT = setTimeout(() => { if (window.indexedDB) idb.set("hist", HIST.list).catch(() => {}); }, 300); }
+// act: update · create · delete · done(한 일로) · back(캘린더로 되돌림) / u: 실행 취소·복원으로 생긴 변경
+async function histAdd(act, ev, before = {}, after = {}, {u = "", scope = "one", merge = false} = {}){
+  if (!ev || !ev.id || String(ev.id).startsWith("__")) return;
+  const L = await histLoad();
+  const e = {t:Date.now(), act, calId:ev.calId, id:ev.id, title:ev.title || "", start:+ev.start || 0, before:histEnc(before), after:histEnc(after)};
+  if (u) e.u = u; if (scope !== "one") e.scope = scope; if (merge) e.m = 1;
+  const last = L[L.length - 1];
+  // 패널에서 입력하며 자동 저장된 연속 편집(같은 일정, 1분 안)만 한 줄로 합침: 맨 처음 값은 그대로 남김
+  if (merge && last && last.m && last.act === "update" && last.calId === e.calId && last.id === e.id && e.t - last.t < 60e3){
+    for (const k in e.before) if (!(k in last.before)) last.before[k] = e.before[k];
+    Object.assign(last.after, e.after); last.t = e.t; last.title = e.title;
+  } else L.push(e);
+  if (L.length > HIST_MAX) L.splice(0, L.length - HIST_MAX);
+  histSave(); if (HIST.view) HIST.view();
+}
+const histFind = x => (S.events.get(x.calId) || []).find(e => e.id === x.id && !e.pending) || null;
+// 지금 화면 범위에 없으면 그 날짜로 가서 불러올 때까지 잠깐 기다림
+async function histTarget(x){
+  let ev = histFind(x); if (ev) return ev;
+  if (x.start){ S.cursor = logicalDay(new Date(x.start)); afterNav(); }
+  for (let i = 0; i < 25 && !(ev = histFind(x)); i++) await new Promise(r => setTimeout(r, 200));
+  return ev;
+}
+const HIST_ACT = {update:"고침", create:"만듦", delete:"지움", done:"한 일로 보냄", back:"캘린더로 되돌림"};
+const HIST_UNDO = {update:"이 변경 전으로", create:"이 일정 지우기", delete:"되살리기", done:"캘린더로 되돌리기", back:"다시 한 일로"};
+async function histRestore(x){
+  const B = histDec(x.before);
+  if (x.act === "delete"){
+    if (S.be.revive){   // Google은 지운 일정을 한동안 보관: 원래 일정(참석자·반복 포함)을 그대로 되살림
+      try { await mutate(() => S.be.revive({calId:x.calId, id:x.id})); S.fetched = null; await fetchEvents(); histAdd("create", Object.assign({calId:x.calId, id:x.id}, B), {}, histFields(B), {u:"복원"}); toast(`'${x.title || "(제목 없음)"}' 되살렸어요`); return; }
+      catch(e){ /* 너무 오래돼 못 살리면 같은 내용으로 새로 만듦 */ }
+    }
+    const cal = B.calId && calWritable(B.calId) && !isDoneCal(B.calId) ? B.calId : defaultCalId();
+    if (!cal){ toast("일정을 만들 수 있는 캘린더가 없어요"); return; }
+    const f = Object.assign({}, B); delete f.calId;
+    const made = await doCreate(cal, f, {isUndo:true});
+    if (made) toast(`'${x.title || "(제목 없음)"}' 같은 내용으로 다시 만들었어요`);
+    return;
+  }
+  const cur = x.act === "done" ? histFind(x) || (await histTarget(x)) : await histTarget(x);
+  if (!cur){ toast("그 일정을 찾지 못했어요 · 이미 지워졌거나 옮겨졌을 수 있어요"); return; }
+  if (x.act === "create") return deleteEvent(cur);
+  if (x.act === "done") return restoreDone(cur);
+  if (x.act === "back") return markDone(cur);
+  const ch = {};
+  for (const k in B){ if (k === "calId"){ if (B.calId !== cur.calId && calById(B.calId) && !isDoneCal(B.calId)) ch.calId = B.calId; continue; }
+    if (k in cur && String(+B[k] || B[k]) !== String(+cur[k] || cur[k])) ch[k] = B[k]; }
+  if (!Object.keys(ch).length){ toast("이미 그때 내용과 같아요"); return; }
+  const ok = await applyChange(cur, ch, {scope:"one", notify:false});
+  if (ok) toast("그때 내용으로 되돌렸어요");
+}
+function histVal(k, v){
+  if (v === "" || v == null) return "(비어 있음)";
+  if (k === "start" || k === "end") return v instanceof Date ? `${v.getFullYear()}.${v.getMonth()+1}.${v.getDate()} (${DOW[v.getDay()]}) ${fmtT(v)}` : String(v);
+  if (k === "allDay") return v ? "종일" : "시간 지정";
+  if (k === "calId") return calById(v) ? calById(v).name : "(없는 캘린더)";
+  if (k === "colorId") return EVCOL[v] ? EVCOL[v][0] : "캘린더 색";
+  return htmlToText(String(v));
+}
+function exportHist(){
+  const L = HIST.list || [];
+  const data = L.map(x => Object.assign({}, x, {time:new Date(x.t).toISOString(), before:histDec(x.before), after:histDec(x.after)}));
+  const a = h("a", {href:URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type:"application/json"})), download:`캘린더-변경기록-${ymd(new Date())}.json`});
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+async function openHistory(only = null){
+  const L = await histLoad();
+  let q = "", open = new Set();
+  const list = h("div", {class:"hlist"});
+  const qi = h("input", {class:"inp bd", placeholder:"제목·내용으로 찾기", "aria-label":"변경 기록 찾기", oninput: e => { q = e.target.value.trim().toLowerCase(); draw(); }});
+  const draw = () => {
+    const items = L.filter(x => (!only || (x.id === only.id)) && (!q || (x.title + " " + JSON.stringify(x.before) + " " + JSON.stringify(x.after)).toLowerCase().includes(q))).slice().reverse();
+    let day = "";
+    list.replaceChildren(...(items.length ? [] : [h("div", {class:"note"}, L.length ? "찾는 기록이 없어요" : "아직 기록이 없어요. 이제부터 일정을 만들고 고치고 지우는 일이 모두 여기 남아요.")]),
+      ...items.slice(0, 400).flatMap(x => {
+        const d = new Date(x.t), dk = ymd(d), out = [];
+        if (dk !== day){ day = dk; out.push(h("div", {class:"lbl2"}, `${d.getMonth()+1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`)); }
+        const B = histDec(x.before), A = histDec(x.after), keys = [...new Set([...Object.keys(B), ...Object.keys(A)])];
+        const shown = x.act === "update" ? keys.filter(k => String(+B[k] || B[k]) !== String(+A[k] || A[k])) : keys.filter(k => (x.act === "delete" ? B : A)[k] !== "" && k !== "allDay");
+        const names = x.act === "update" ? changeNames(Object.fromEntries(shown.map(k => [k, 1]))).join(", ") : "";
+        const key = x.t + x.id, isOpen = open.has(key);
+        out.push(h("div", {class:"hrow"},
+          h("div", {class:"hhead"},
+            h("span", {class:"htime"}, fmtT(d)),
+            h("span", {class:"hact h-" + x.act}, HIST_ACT[x.act] + (x.u ? ` · ${x.u}` : "") + (x.scope ? " · 반복 여러 개" : "")),
+            h("button", {class:"htitle", title:"자세히", onclick:() => { isOpen ? open.delete(key) : open.add(key); draw(); }}, x.title || "(제목 없음)", names ? h("span", {class:"hnames"}, ` · ${names}`) : null),
+            h("button", {class:"btn sm", onclick: async () => { m.close(); await histRestore(x); }}, HIST_UNDO[x.act])),
+          isOpen ? h("div", {class:"hdet"}, shown.map(k => {
+            const lbl = {title:"제목", start:"시작", end:"끝", allDay:"종일", location:"장소", description:"설명", colorId:"색", calId:"캘린더"}[k] || k;
+            const cell = (v, cls) => { const t = histVal(k, v); return h("div", {class:"hval " + cls}, h("pre", null, t), k === "description" && v ? h("button", {class:"btn sm", onclick:() => copyText(t, "복사했어요")}, "복사") : null); };
+            return h("div", {class:"hfield"}, h("div", {class:"hk"}, lbl),
+              x.act === "update" ? [cell(B[k], "old"), h("div", {class:"harr"}, "↓"), cell(A[k], "new")] : cell(x.act === "delete" ? B[k] : (k in A ? A[k] : B[k]), ""));
+          })) : null));
+        return out;
+      }));
+  };
+  const m = modal([h("h2", null, only ? `변경 기록 · ${only.title || "(제목 없음)"}` : "변경 기록"),
+    h("div", {class:"note"}, `일정을 만들고 고치고 지운 일이 고치기 전 내용과 함께 이 기기(브라우저)에 최근 ${HIST_MAX}개까지 남아요. 줄을 누르면 전후 내용을 볼 수 있고, 버튼으로 언제든 그때로 되돌려요.`),
+    qi, list,
+    h("div", {class:"acts"}, h("button", {class:"btn", title:"기록 전체를 파일로 내려받아 보관", onclick:exportHist}, icon("download"), "백업 파일로 저장"), h("span", {class:"sp"}), h("button", {class:"btn pri", onclick:() => m.close()}, "닫기"))],
+    {cls:"dlg wide", onClose:() => { HIST.view = null; }});
+  HIST.view = draw; draw(); setTimeout(() => qi.focus(), 20);
+}
+
 /* ----- 한 일 ----- */
 async function markDone(ev, {isUndo = false, to = null} = {}){
   if (!ev || ev.draft || ev.pending || !S.be.caps.done || isDoneCal(ev.calId)) return;
@@ -2786,6 +2926,7 @@ async function markDone(ev, {isUndo = false, to = null} = {}){
   try { r = await mutate(() => S.be.markDone(ev, {move, ch})); }
   catch(err){ S.doneTmp = S.doneTmp.filter(t => t !== tmp); localAdd(ev); renderAll(); failToast(err); return; }
   if (!calById(r.calId)) await refreshCals();
+  histAdd("done", {calId:r.calId, id:r.id, title:ev.title, start:(ch || ev).start}, histFields(ev), Object.assign(histFields(ev), ch || {}, {calId:r.calId}), {u: isUndo ? "실행 취소" : ""});
   tmp.settled = true;
   // 저장이 끝나면 임시 칩을 진짜 항목으로 바꿔 둠 → 다시 읽어 오기 전에도 바로 끌어 내리거나 열 수 있음
   if (calById(r.calId)){ S.doneTmp = S.doneTmp.filter(t => t !== tmp); localAdd(Object.assign({}, tmp, {calId:r.calId, id:r.id, srcId:"", pending:false, settled:false, origId: move ? "" : ev.id, raw:{}})); renderAll(); }
@@ -2803,6 +2944,7 @@ async function restoreDone(dev, ch, {isUndo = false} = {}){
   try {
     const ret = await mutate(() => S.be.restoreDone(full, ch)); if (back) back.settled = true;
     const rc = typeof ret === "string" ? ret : ret && ret.calId, rid2 = (ret && ret.id) || full.id;
+    if (rc) histAdd("back", {calId:rc, id:rid2, title:full.title, start:(ch && ch.start) || full.start}, histFields(full), Object.assign(histFields(full), ch || {}, {calId:rc}), {u: isUndo ? "실행 취소" : ""});
     if (back && rc && calById(rc)){ S.backTmp = S.backTmp.filter(t => t !== back); localAdd(Object.assign({}, back, {calId:rc, id:rid2, srcId:"", pending:false, settled:false, raw:{}})); renderAll(); }
     if (isUndo) toast("되돌렸어요");
     else offerUndo(`'${tt(full)}' 캘린더로 되돌렸어요`, rc ? async () => {
@@ -2817,7 +2959,7 @@ async function purgeDone(dev){
   const ok = await choose("한 일에서 완전히 지울까요?", `'${tt(dev)}' — 지우면 되돌릴 수 없어요.`, [["완전히 삭제", true, "dan"]]);
   if (!ok) return;
   localRemove(dev); renderAll();
-  try { await mutate(() => S.be.remove(dev, {scope:"one", notify:false})); toast("완전히 지웠어요"); }
+  try { await mutate(() => S.be.remove(dev, {scope:"one", notify:false})); histAdd("delete", dev, histFields(dev), {}); toast("완전히 지웠어요"); }
   catch(err){ localAdd(dev); renderAll(); failToast(err); }
   if (S.donePanel) loadDonePanel();
 }
@@ -2954,6 +3096,7 @@ function eventMenuItems(ev){
     ev.meet ? {label:"회의 참가", key:`${MOD} J`, icon:"video", run:() => joinMeeting(ev)} : null,
     hasGuests(ev) ? {label:"참석자에게 이메일", icon:"mail", run:() => mailGuests(ev)} : null,
     /^https:\/\//.test(ev.link) ? {label:"Google 캘린더에서 열기", icon:"ext", run:() => window.open(ev.link, "_blank", "noopener")} : null,
+    {label:"이 일정 변경 기록", icon:"hist", run:() => openHistory(ev)},
     editable ? {sep:true} : null,
     editable ? {label:"삭제", key:"Delete", icon:"trash", danger:true, run:() => deleteEvent(ev)} : null
   ];
@@ -3464,6 +3607,7 @@ function paletteCommands(){
     ["시간 칸 작게", `⇧${MOD} ,`, () => zoomHours(-1), "zoom out 축소", "plus"],
     ["회의 참가", `${MOD} J`, () => joinMeeting(S.sel && findEv(S.sel)), "join meet zoom 참가", "video"],
     ["한 일 모아 보기", "", openDonePanel, "done completed 완료 한일", "check"],
+    ["변경 기록 (되돌리기·백업)", "", () => openHistory(), "history undo backup 기록 백업 복원 되돌리기", "hist"],
     ["Google 계정 추가", "", addAccount, "add account 계정 연결 multi", "plus"],
     ["지금 동기화", "R", () => { fetchEvents(); toast("동기화했어요"); }, "refresh sync 새로고침", "refresh"],
     ["설정 열기", `${MOD} ,`, openSettings, "settings preferences", "gear"],
@@ -3809,6 +3953,12 @@ document.addEventListener("keydown", e => {
     return;
   }
   if (mod && e.key === "Enter" && S.panel && !modals.length){ e.preventDefault(); panelSave(e.shiftKey ? {notify:false} : S.panel.kind === "send" ? {notify:true} : {}); return; }
+  // 칸 안에서 Ctrl+Z: 먼저 브라우저 기본 되돌리기, 그 칸에 되돌릴 게 없으면(다시 그려진 칸 등) 앱의 되돌리기
+  if (typing && mod && c === "KeyZ" && !e.shiftKey && !modals.length && S.be && "value" in e.target && e.target.closest("#panel")){
+    const el = e.target, v0 = el.value;
+    setTimeout(() => { if (el.value === v0 && document.activeElement === el){ el.blur(); doUndo(); } }, 0);
+    return;
+  }
   if (typing || modals.length || !S.be || !S.cals.length) return;
   const selEv = () => (S.sel && findEv(S.sel)) || null;
   const go = fn => { e.preventDefault(); fn(); };
